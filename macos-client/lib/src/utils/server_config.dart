@@ -738,7 +738,7 @@ class ServerConfigService {
       );
       if (cfg != null) {
         final manifestEntry = _manifestEntry(profile);
-        final resolved = (profile == ConnectionProfile.external
+        var resolved = (profile == ConnectionProfile.external
                 ? profile.defaultConfig()
                 : (manifestEntry?.config ?? cfg))
             .copyWith(
@@ -750,6 +750,9 @@ class ServerConfigService {
           manifest: cfg.manifest,
           turn: cfg.turn ?? manifestEntry?.config.turn,
         );
+        if (profile == ConnectionProfile.prd) {
+          resolved = ConnectionProfileStore._sanitizePrdConfig(resolved);
+        }
         _current = resolved;
         resolved.save();
         ConnectionProfileStore.instance.save(profile, resolved);
@@ -818,7 +821,7 @@ class ServerConfigService {
           }
         }
         final manifestCfg = resolvedProfileConfig(selected);
-        final resolved = manifestCfg.copyWith(
+        var resolved = manifestCfg.copyWith(
           clientKey: cfg.clientKey,
           clientExtension: cfg.clientExtension,
           publicHost: cfg.publicHost ?? manifestCfg.publicHost,
@@ -827,6 +830,9 @@ class ServerConfigService {
           manifest: cfg.manifest,
           turn: cfg.turn ?? manifestCfg.turn,
         );
+        if (selected == ConnectionProfile.prd) {
+          resolved = ConnectionProfileStore._sanitizePrdConfig(resolved);
+        }
         final changed = !resolved.sameAddressAs(_current) ||
             resolved.configVersion != _current.configVersion;
         _current = resolved;

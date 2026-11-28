@@ -213,11 +213,11 @@ class AppLogger {
         _liveLogFile = File('${dir.path}/${safeExt}_$day.txt');
       }
       // 비동기 append: SMB 지연이 UI를 막지 않도록 fire-and-forget.
-      _liveLogFile!
+      final target = _liveLogFile!;
+      target
           .writeAsString('$line\n', mode: FileMode.append, flush: false)
-          .catchError((_) {
+          .then<void>((_) {}, onError: (_) {
         _liveLogDisabled = true;
-        return _liveLogFile!;
       });
     } catch (_) {
       _liveLogDisabled = true;
