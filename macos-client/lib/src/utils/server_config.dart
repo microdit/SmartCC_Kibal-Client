@@ -216,6 +216,33 @@ class ConnectionProfileStore {
       _data = {};
     }
     _loaded = true;
+    _migrateLegacyPrdDefaults();
+  }
+
+  void _migrateLegacyPrdDefaults() {
+    final raw = _data[ConnectionProfile.prd.name];
+    if (raw is! Map) return;
+    final m = Map<String, dynamic>.from(raw);
+    final sipDomain = (m['sipDomain'] ?? '').toString().trim();
+    final wsServer = (m['wsServer'] ?? '').toString().trim();
+    final opsBaseUrl = (m['opsBaseUrl'] ?? '').toString().trim();
+    final clientLogUrl = (m['clientLogUrl'] ?? '').toString().trim();
+    final legacyHost = '192.168.11.3';
+    final newHost = '192.168.11.2';
+    final hasLegacy = sipDomain == legacyHost ||
+        wsServer.contains(legacyHost) ||
+        opsBaseUrl.contains(legacyHost) ||
+        clientLogUrl.contains(legacyHost);
+    if (!hasLegacy) return;
+    m['sipDomain'] = sipDomain.replaceAll(legacyHost, newHost);
+    m['wsServer'] = wsServer.replaceAll(legacyHost, newHost);
+    m['opsBaseUrl'] = opsBaseUrl.replaceAll(legacyHost, newHost);
+    m['clientLogUrl'] = clientLogUrl.replaceAll(legacyHost, newHost);
+    _data[ConnectionProfile.prd.name] = m;
+    try {
+      _save();
+      AppLogger.instance.i('PRD 프로파일 레거시 주소 마이그레이션: $legacyHost -> $newHost');
+    } catch (_) {}
   }
 
   void _ensureLoaded() {
@@ -527,7 +554,10 @@ class ServerConfigService {
     if (profile == ConnectionProfile.external) {
       final c = _current;
       final looksTest = c.opsBaseUrl.contains(':18091') || c.wsServer.contains(':18088') || c.sipPort == 15060;
-      final looksPrd = c.sipDomain == '192.168.11.3' || c.opsBaseUrl.contains('192.168.11.3');
+      final looksPrd = c.sipDomain == '192.168.11.2' ||
+          c.opsBaseUrl.contains('192.168.11.2') ||
+          c.sipDomain == '192.168.11.3' ||
+          c.opsBaseUrl.contains('192.168.11.3');
       if (looksTest) {
         base.insertAll(0, const ['http://appletreeda.synology.me:18091', 'http://appletreeda.synology.me:8091']);
       } else if (looksPrd) {
