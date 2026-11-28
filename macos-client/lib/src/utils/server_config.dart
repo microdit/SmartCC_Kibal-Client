@@ -34,11 +34,11 @@ extension ConnectionProfileX on ConnectionProfile {
         );
       case ConnectionProfile.prd:
         return ServerConfig(
-          sipDomain: '192.168.11.3',
+          sipDomain: '192.168.11.2',
           sipPort: 5060,
-          wsServer: 'ws://192.168.11.3:8088/ws',
-          opsBaseUrl: 'http://192.168.11.3:8091',
-          clientLogUrl: AppConstants.opsLogUrl('192.168.11.3'),
+          wsServer: 'ws://192.168.11.2:8088/ws',
+          opsBaseUrl: 'http://192.168.11.2:8091',
+          clientLogUrl: AppConstants.opsLogUrl('192.168.11.2'),
           source: 'profile',
         );
       case ConnectionProfile.external:
@@ -75,7 +75,7 @@ extension ConnectionProfileX on ConnectionProfile {
         ];
       case ConnectionProfile.prd:
         return const [
-          'http://192.168.11.3:8091',
+          'http://192.168.11.2:8091',
           'http://nas2:8091',
         ];
       case ConnectionProfile.external:
@@ -191,22 +191,39 @@ class ConnectionProfileStore {
       '${AppLogger.logDirectory}/connection-profiles.json';
 
   Map<String, dynamic> _data = {};
+  bool _loaded = false;
 
   Future<void> load() async {
+    _loadSync();
+  }
+
+  void _loadSync() {
+    if (_loaded) return;
     try {
       final file = File(path);
       if (!file.existsSync()) {
         _data = {};
+        _loaded = true;
         return;
       }
       final decoded = jsonDecode(file.readAsStringSync());
-      if (decoded is Map<String, dynamic>) _data = decoded;
+      if (decoded is Map<String, dynamic>) {
+        _data = decoded;
+      } else {
+        _data = {};
+      }
     } catch (_) {
       _data = {};
     }
+    _loaded = true;
+  }
+
+  void _ensureLoaded() {
+    if (!_loaded) _loadSync();
   }
 
   ConnectionProfile get selected {
+    _ensureLoaded();
     final name = _data['selected'] as String?;
     return ConnectionProfile.values.firstWhere(
       (p) => p.name == name,
@@ -215,17 +232,20 @@ class ConnectionProfileStore {
   }
 
   void setSelected(ConnectionProfile profile) {
+    _ensureLoaded();
     _data['selected'] = profile.name;
     _save();
   }
 
   ServerConfig? configFor(ConnectionProfile profile) {
+    _ensureLoaded();
     final raw = _data[profile.name];
     if (raw is! Map<String, dynamic>) return null;
     return ServerConfig._fromJson(raw, 'profile');
   }
 
   void save(ConnectionProfile profile, ServerConfig config) {
+    _ensureLoaded();
     final map = <String, dynamic>{
       'sipDomain': config.sipDomain,
       'sipPort': config.sipPort,
@@ -240,7 +260,9 @@ class ConnectionProfileStore {
 
   void _save() {
     try {
-      File(path).writeAsStringSync(jsonEncode(_data));
+      final file = File(path);
+      file.parent.createSync(recursive: true);
+      file.writeAsStringSync(jsonEncode(_data));
     } catch (e) {
       AppLogger.instance.w('연결 프로필 저장 실패: $e');
     }
