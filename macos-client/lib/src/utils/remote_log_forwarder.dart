@@ -9,6 +9,7 @@ import 'app_logger.dart';
 import 'constants.dart';
 import 'remote_log_filter.dart';
 import 'remote_log_settings.dart';
+import 'server_config.dart';
 
 /// 업로더 상태(설정 화면 표시용)
 class RemoteLogStatus {
@@ -154,7 +155,10 @@ class RemoteLogForwarder {
 
   /// 로그인 성공 시: 내선 번호/도메인 반영
   void onLogin({required String extension, required String domain}) {
-    if (extension.isNotEmpty) _extension = extension;
+    if (extension.isNotEmpty) {
+      _extension = extension;
+      AppLogger.setLiveLogExtension(extension);
+    }
     if (!settings.urlOverridden) {
       settings.url = AppConstants.opsLogUrl(domain);
     }
@@ -362,8 +366,23 @@ class RemoteLogForwarder {
       final request = await client.postUrl(Uri.parse(url));
       request.headers.contentType =
           ContentType('application', 'json', charset: 'utf-8');
-      if (settings.key.isNotEmpty) {
-        request.headers.add('X-Client-Key', settings.key);
+      final cfg = ServerConfigService.instance.current;
+      final useKey = cfg.clientKey.trim().isNotEmpty
+          ? cfg.clientKey.trim()
+          : (settings.key.trim().isNotEmpty
+              ? settings.key.trim()
+              : AppConstants.opsClientKey);
+      final useExt = (extension ?? _extension).trim().isNotEmpty &&
+              (extension ?? _extension).trim() != 'unknown'
+          ? (extension ?? _extension).trim()
+          : (cfg.clientExtension.trim().isNotEmpty
+              ? cfg.clientExtension.trim()
+              : (extension ?? _extension).trim());
+      if (useKey.isNotEmpty) {
+        request.headers.add('X-Client-Key', useKey);
+      }
+      if (useExt.isNotEmpty && useExt != 'unknown') {
+        request.headers.add('X-Client-Extension', useExt);
       }
       request.add(utf8.encode(jsonEncode({
         'session': session,

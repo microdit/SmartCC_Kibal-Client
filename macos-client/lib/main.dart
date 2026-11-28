@@ -5,6 +5,7 @@ import 'app.dart';
 import 'src/providers/sip_provider.dart';
 import 'src/providers/media_provider.dart';
 import 'src/utils/app_logger.dart';
+import 'src/utils/client_auth_state.dart';
 import 'src/utils/remote_log_forwarder.dart';
 import 'src/utils/server_config.dart';
 
@@ -13,11 +14,24 @@ void main() async {
   await AppLogger.instance.init();
   AppLogger.instance.hookGlobalErrors();
   await ConnectionProfileStore.instance.load();
+  final auth = await ClientAuthStore.instance().load();
+  if (auth.authExtension.isNotEmpty || auth.clientKey.isNotEmpty) {
+    ServerConfigService.instance.updateClientCredentials(
+      clientKey: auth.clientKey,
+      clientExtension: auth.authExtension,
+    );
+  }
 
   // 로그 자동 수집: 로컬 app.log와 동일한 라인을 OPS 콘솔로 실시간 배출.
   // 로그인 성공 시 내선 번호(extension)와 도메인이 갱신된다.
   // 사용자 설정(remote-log-settings.json)의 모드/서버 주소를 따른다.
   unawaited(RemoteLogForwarder.instance.start());
+  if (auth.authExtension.isNotEmpty) {
+    RemoteLogForwarder.instance.onLogin(
+      extension: auth.authExtension,
+      domain: ServerConfigService.instance.current.sipDomain,
+    );
+  }
 
   runApp(
     MultiProvider(

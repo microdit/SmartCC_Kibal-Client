@@ -227,8 +227,8 @@ class ConnectionProfileStore {
     final wsServer = (m['wsServer'] ?? '').toString().trim();
     final opsBaseUrl = (m['opsBaseUrl'] ?? '').toString().trim();
     final clientLogUrl = (m['clientLogUrl'] ?? '').toString().trim();
-    final legacyHost = '192.168.11.3';
-    final newHost = '192.168.11.2';
+    const legacyHost = '192.168.11.3';
+    const newHost = '192.168.11.2';
     final hasLegacy = sipDomain == legacyHost ||
         wsServer.contains(legacyHost) ||
         opsBaseUrl.contains(legacyHost) ||
@@ -254,7 +254,7 @@ class ConnectionProfileStore {
     final name = _data['selected'] as String?;
     return ConnectionProfile.values.firstWhere(
       (p) => p.name == name,
-      orElse: () => ConnectionProfile.dev,
+      orElse: () => ConnectionProfile.prd,
     );
   }
 
@@ -264,22 +264,73 @@ class ConnectionProfileStore {
     _save();
   }
 
+  static Map<String, dynamic> _sanitizePrdMap(Map<String, dynamic> m) {
+    if (m.isEmpty) return m;
+    const legacy = '192.168.11.3';
+    const prd = '192.168.11.2';
+    String s(String k) => (m[k] ?? '').toString();
+    final sip = s('sipDomain');
+    final ws = s('wsServer');
+    final ops = s('opsBaseUrl');
+    final log = s('clientLogUrl');
+    if (sip == legacy || ws.contains(legacy) || ops.contains(legacy) || log.contains(legacy)) {
+      return {
+        ...m,
+        'sipDomain': sip.replaceAll(legacy, prd),
+        'wsServer': ws.replaceAll(legacy, prd),
+        'opsBaseUrl': ops.replaceAll(legacy, prd),
+        'clientLogUrl': log.replaceAll(legacy, prd),
+      };
+    }
+    return m;
+  }
+
+  static ServerConfig _sanitizePrdConfig(ServerConfig cfg) {
+    const legacy = '192.168.11.3';
+    const prd = '192.168.11.2';
+    final hasLegacy = cfg.sipDomain == legacy ||
+        cfg.wsServer.contains(legacy) ||
+        cfg.opsBaseUrl.contains(legacy) ||
+        cfg.clientLogUrl.contains(legacy);
+    if (!hasLegacy) return cfg;
+    return cfg.copyWith(
+      sipDomain: cfg.sipDomain.replaceAll(legacy, prd),
+      wsServer: cfg.wsServer.replaceAll(legacy, prd),
+      opsBaseUrl: cfg.opsBaseUrl.replaceAll(legacy, prd),
+      clientLogUrl: cfg.clientLogUrl.replaceAll(legacy, prd),
+    );
+  }
+
   ServerConfig? configFor(ConnectionProfile profile) {
     _ensureLoaded();
     final raw = _data[profile.name];
     if (raw is! Map<String, dynamic>) return null;
-    return ServerConfig._fromJson(raw, 'profile');
+    var map = raw;
+    if (profile == ConnectionProfile.prd) {
+      final sanitized = _sanitizePrdMap(Map<String, dynamic>.from(raw));
+      if (!identical(sanitized, raw) && sanitized.toString() != raw.toString()) {
+        _data[profile.name] = sanitized;
+        _save();
+        AppLogger.instance.i('PRD 프로파일 192.168.11.3→192.168.11.2 교정 저장');
+      }
+      map = sanitized;
+    }
+    return ServerConfig._fromJson(map, 'profile');
   }
 
   void save(ConnectionProfile profile, ServerConfig config) {
     _ensureLoaded();
+    var cfg = config;
+    if (profile == ConnectionProfile.prd) {
+      cfg = _sanitizePrdConfig(config);
+    }
     final map = <String, dynamic>{
-      'sipDomain': config.sipDomain,
-      'sipPort': config.sipPort,
-      'wsServer': config.wsServer,
-      'opsBaseUrl': config.opsBaseUrl,
-      'clientLogUrl': config.clientLogUrl,
-      'secure': config.secure,
+      'sipDomain': cfg.sipDomain,
+      'sipPort': cfg.sipPort,
+      'wsServer': cfg.wsServer,
+      'opsBaseUrl': cfg.opsBaseUrl,
+      'clientLogUrl': cfg.clientLogUrl,
+      'secure': cfg.secure,
     };
     _data[profile.name] = map;
     _save();
@@ -351,13 +402,13 @@ class ServerConfig {
       defaultValue: 'MacPro.local');
 
   factory ServerConfig.defaults() => ServerConfig(
-        sipDomain: AppConstants.defaultDomain,
-        sipPort: AppConstants.defaultSipPort,
-        wsServer: AppConstants.defaultWsServer,
-        opsBaseUrl:
-            'http://${AppConstants.defaultDomain}:${AppConstants.opsPort}',
-        clientLogUrl: AppConstants.opsLogUrl(AppConstants.defaultDomain),
-        publicHost: bootstrapHost,
+        sipDomain: '192.168.11.2',
+        sipPort: 5060,
+        wsServer: 'ws://192.168.11.2:8088/ws',
+        opsBaseUrl: 'http://192.168.11.2:8091',
+        clientLogUrl: AppConstants.opsLogUrl('192.168.11.2'),
+        publicHost: 'nas2.local',
+        source: 'default',
       );
 
   Map<String, dynamic> toJson({bool includeSecrets = false}) => {
@@ -540,11 +591,23 @@ class ServerConfigService {
       _profileManifest?.entryFor(profile);
 
   ServerConfig resolvedProfileConfig(ConnectionProfile profile) {
+    final saved = ConnectionProfileStore.instance.configFor(profile);
+    if (saved != null) {
+      return profile == ConnectionProfile.prd
+          ? ConnectionProfileStore._sanitizePrdConfig(saved)
+          : saved;
+    }
     final fromManifest = _manifestEntry(profile)?.config;
     if (fromManifest != null) {
-      return fromManifest.copyWith(source: 'manifest');
+      final cfg = fromManifest.copyWith(source: 'manifest');
+      return profile == ConnectionProfile.prd
+          ? ConnectionProfileStore._sanitizePrdConfig(cfg)
+          : cfg;
     }
-    return ConnectionProfileStore.instance.configFor(profile) ?? profile.defaultConfig();
+    final def = profile.defaultConfig();
+    return profile == ConnectionProfile.prd
+        ? ConnectionProfileStore._sanitizePrdConfig(def)
+        : def;
   }
 
   List<String> profileCandidates(ConnectionProfile profile, {bool skipInternal = false}) {
@@ -627,20 +690,35 @@ class ServerConfigService {
   }
 
   /// 현재 네트워크가 내부망(LAN)인지 판별.
-  /// 192.168.11.5:8091에 2초 내 응답하면 LAN으로 판단.
+  /// 알려진 내부 OPS 후보에 2초 내 응답하면 LAN으로 판단.
   Future<bool> isOnLan() async {
-    try {
-      final client = HttpClient()..connectionTimeout = const Duration(seconds: 2);
-      final req = await client
-          .getUrl(Uri.parse('http://192.168.11.5:${AppConstants.opsPort}/health'))
-          .timeout(const Duration(seconds: 2));
-      final res = await req.close().timeout(const Duration(seconds: 2));
-      await res.drain<void>();
-      client.close(force: true);
-      return res.statusCode == 200;
-    } catch (_) {
-      return false;
+    final selected = ConnectionProfileStore.instance.selected;
+    final probes = <String>{
+      resolvedProfileConfig(selected).opsBaseUrl,
+      'http://192.168.11.5:${AppConstants.opsPort}',
+      'http://192.168.11.2:${AppConstants.opsPort}',
+    }.where((u) {
+      final host = Uri.tryParse(u)?.host ?? '';
+      return host.startsWith('192.168.') ||
+          host.startsWith('10.') ||
+          host.startsWith('172.') ||
+          host.endsWith('.local') ||
+          host == 'localhost';
+    }).toList();
+    for (final base in probes) {
+      try {
+        final client = HttpClient()
+          ..connectionTimeout = const Duration(seconds: 2);
+        final req = await client
+            .getUrl(Uri.parse('$base/health'))
+            .timeout(const Duration(seconds: 2));
+        final res = await req.close().timeout(const Duration(seconds: 2));
+        await res.drain<void>();
+        client.close(force: true);
+        if (res.statusCode == 200) return true;
+      } catch (_) {}
     }
+    return false;
   }
 
   Future<ServerConfig?> probeProfile(

@@ -40,6 +40,22 @@ class AppLogger {
   static String get logFilePath => '$logDirectory/app.log';
   static String get prevLogFilePath => '$logDirectory/app-prev.log';
 
+  static const String liveLogDirectory =
+      '/Volumes/NetBackup/보관함/개발/Live_Log';
+  static String _liveLogExt = 'unknown';
+  static String? _liveLogDate;
+  static File? _liveLogFile;
+  static bool _liveLogDisabled = false;
+
+  static void setLiveLogExtension(String ext) {
+    final normalized = ext.trim().isEmpty ? 'unknown' : ext.trim();
+    if (_liveLogExt == normalized) return;
+    _liveLogExt = normalized;
+    _liveLogDate = null;
+    _liveLogFile = null;
+    _liveLogDisabled = false;
+  }
+
   /// 세션 식별 정보 — 누가(user@domain), 어느 장치(host/ip)인지 모든 로그에 prefix
   static String _identity = 'usr=- host=- ip=-';
   static final Set<String> _issuedTags = <String>{};
@@ -180,6 +196,32 @@ class AppLogger {
       if (raf != null) raf.writeStringSync('$line\n');
       _rotateIfNeeded();
     } catch (_) {}
+    _mirrorToLiveLog(line);
+  }
+
+  void _mirrorToLiveLog(String line) {
+    if (_liveLogDisabled) return;
+    try {
+      final dir = Directory(liveLogDirectory);
+      if (!dir.existsSync()) return;
+      final now = DateTime.now();
+      final day =
+          '${now.year}${now.month.toString().padLeft(2, '0')}${now.day.toString().padLeft(2, '0')}';
+      if (_liveLogDate != day || _liveLogFile == null) {
+        _liveLogDate = day;
+        final safeExt = _liveLogExt.replaceAll(RegExp(r'[^0-9A-Za-z_.-]'), '_');
+        _liveLogFile = File('${dir.path}/${safeExt}_$day.txt');
+      }
+      // 비동기 append: SMB 지연이 UI를 막지 않도록 fire-and-forget.
+      _liveLogFile!
+          .writeAsString('$line\n', mode: FileMode.append, flush: false)
+          .catchError((_) {
+        _liveLogDisabled = true;
+        return _liveLogFile!;
+      });
+    } catch (_) {
+      _liveLogDisabled = true;
+    }
   }
 
   void _rotateIfNeeded() {
