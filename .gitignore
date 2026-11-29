@@ -66,3 +66,6 @@ web/test-media/*.mov
 macos_client_*.dmg
 macos_client_*.dmg.sha256
 macos_client_*_debug.app
+
+# Local RAG index
+.rag/
