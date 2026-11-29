@@ -371,10 +371,10 @@ class _AddressBookScreenState extends State<AddressBookScreen>
         break;
       }
     }
-    // 오프라인/주소록 미동기화 시 DEV 빠른 계정 매핑으로 폴백 (수동 테스트용)
+    // 오프라인/주소록 미동기화 시 DEV 빠른 계정 매핑으로 폴백 (수동 테스트용, PRD 제외)
     final password = (bound?.sipPassword != null && bound!.sipPassword!.isNotEmpty)
         ? bound.sipPassword!
-        : AppConstants.devQuickAccounts[ext];
+        : (AppEnvConfig.env.toLowerCase() != 'prd' ? AppConstants.devQuickAccounts[ext] : null);
     if (password == null || password.isEmpty) {
       setState(() => _sipError = '$ext SIP 비밀번호를 동기화하지 못했습니다.');
       if (notify && mounted) {

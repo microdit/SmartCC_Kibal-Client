@@ -695,9 +695,11 @@ class _LoginScreenState extends State<LoginScreen> {
         items.add((ext: c.extension, label: c.displayName.isNotEmpty ? c.displayName : null));
       }
     } else {
-      // OPS 미응답/미설정 시 DEV 폴백
-      for (final ext in AppConstants.devQuickAccounts.keys) {
-        items.add((ext: ext, label: null));
+      // OPS 미응답/미설정 시 DEV 폴백 (PRD 제외)
+      if (AppEnvConfig.env.toLowerCase() != 'prd') {
+        for (final ext in AppConstants.devQuickAccounts.keys) {
+          items.add((ext: ext, label: null));
+        }
       }
     }
     return Column(
@@ -908,7 +910,7 @@ class _LoginScreenState extends State<LoginScreen> {
       if (c.extension == extension) { matched = c; break; }
     }
     _passwordController.text = matched?.sipPassword ??
-        AppConstants.devQuickAccounts[extension] ?? '';
+        (AppEnvConfig.env.toLowerCase() != 'prd' ? AppConstants.devQuickAccounts[extension] ?? '' : '');
     AppLogger.instance.ui('LOGIN', 'quickConnectFilled',
         params: {'extension': extension, 'source': matched?.sipPassword != null ? 'ops' : 'local'});
   }

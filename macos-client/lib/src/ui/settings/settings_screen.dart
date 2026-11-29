@@ -9,6 +9,7 @@ import 'package:provider/provider.dart';
 import '../../providers/media_provider.dart';
 import '../../providers/sip_provider.dart';
 import '../../sip/sip_config.dart';
+import '../../utils/address_book_cache.dart';
 import '../../utils/app_logger.dart';
 import '../../utils/client_auth_state.dart';
 import '../../utils/connection_test.dart';
@@ -205,9 +206,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
       sipError = '통화 중에는 SIP 재연결을 건너뜁니다. 통화 종료 후 다시 전환하세요.';
     } else {
       final ext = profileAuth.authExtension.trim();
-      final pw = profileAuth.clientKey.trim();
       final oldExt = oldCfg?.username.trim() ?? '';
-      if (ext.isNotEmpty && pw.isNotEmpty && profileAuth.isVerified) {
+      // SIP 비밀번호: OPS 주소록 sipPassword 우선, DEV에서만 devQuickAccounts 폴백. OPS clientKey를 SIP 비밀번호로 사용하지 않는다.
+      final cache = AddressBookCache.load();
+      final bound = cache?.directory.contacts.where((c) => c.extension == ext).firstOrNull;
+      final pw = (bound?.sipPassword != null && bound!.sipPassword!.isNotEmpty)
+          ? bound.sipPassword!
+          : (AppEnvConfig.env.toLowerCase() != 'prd' ? AppConstants.devQuickAccounts[ext] : null);
+      if (ext.isNotEmpty && pw != null && pw.isNotEmpty && profileAuth.isVerified) {
         final nextSip = SipConfig.webrtc(
           username: ext,
           password: pw,
@@ -237,7 +243,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
           try { await sip.disconnect(); } catch (_) {}
         }
         sipReinit = 'auth_required';
-        sipError = '프로파일(${profile.label}) 인증 내선/키를 확인하세요.';
+        sipError = (ext.isEmpty || !profileAuth.isVerified)
+            ? '프로파일(${profile.label}) 인증 내선/키를 확인하세요.'
+            : '프로파일(${profile.label}) SIP 비밀번호를 확인할 수 없습니다. 주소록 동기화 또는 SIP 비밀번호를 확인하세요.';
       }
     }
 
