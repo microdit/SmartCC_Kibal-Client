@@ -15,6 +15,12 @@ class FixedConfigDb {
   Map<String, dynamic> _data = const {};
 
   bool get loaded => _loaded;
+
+  /// 테스트 전용: 번들 없이 고정 설정 주입
+  void setForTest(Map<String, dynamic> data) {
+    _data = data;
+    _loaded = true;
+  }
   String get liveLogPath =>
       (_data['live_log_path'] as String?)?.trim().isNotEmpty == true
           ? (_data['live_log_path'] as String).trim()
