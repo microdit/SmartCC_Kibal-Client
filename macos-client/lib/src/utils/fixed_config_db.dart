@@ -44,12 +44,32 @@ class FixedConfigDb {
     }
   }
 
+  static const String _appEnv =
+      String.fromEnvironment('APP_ENV', defaultValue: 'prd');
+
+  static Set<String> get _allowedProfileNames {
+    switch (_appEnv.toLowerCase()) {
+      case 'dev':
+        return const {'dev', 'external'};
+      case 'test':
+        return const {'test', 'external'};
+      case 'prd':
+      default:
+        return const {'prd'};
+    }
+  }
+
   Map<String, Map<String, dynamic>> get profiles {
     final raw = _data['profiles'];
     if (raw is! Map) return const {};
     final out = <String, Map<String, dynamic>>{};
     raw.forEach((k, v) {
-      if (v is Map) out[k.toString()] = Map<String, dynamic>.from(v);
+      if (v is Map) {
+        final name = k.toString();
+        if (_allowedProfileNames.contains(name)) {
+          out[name] = Map<String, dynamic>.from(v);
+        }
+      }
     });
     return out;
   }

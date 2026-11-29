@@ -24,6 +24,19 @@ void main() {
     expect(FixedConfigDb.instance.profileMap('prd')!['sipDomain'], '192.168.11.2');
   });
 
+  test('PRD build filters non-PRD profiles from fixed DB', () {
+    FixedConfigDb.instance.setForTest({
+      'profiles': {
+        'prd': {'sipDomain': '192.168.11.2', 'wsServer': 'ws://192.168.11.2:8088/ws', 'opsBaseUrl': 'http://192.168.11.2:8091'},
+        'dev': {'sipDomain': '192.168.11.5', 'wsServer': 'ws://192.168.11.5:8088/ws', 'opsBaseUrl': 'http://192.168.11.5:8091'},
+        'test': {'sipDomain': '192.168.11.5', 'wsServer': 'ws://192.168.11.5:18088/ws', 'opsBaseUrl': 'http://192.168.11.5:18091'},
+      }
+    });
+    expect(FixedConfigDb.instance.hasProfile('prd'), isTrue);
+    expect(FixedConfigDb.instance.hasProfile('dev'), isFalse);
+    expect(FixedConfigDb.instance.hasProfile('test'), isFalse);
+  });
+
   test('APP_ENV prd limits allowed profiles to PRD only', () {
     // Default APP_ENV is prd
     expect(AppEnvConfig.allowedProfiles(), [ConnectionProfile.prd]);
