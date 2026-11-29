@@ -17,6 +17,10 @@ INTERACTIVE=0
 COMMIT_MSG=""
 # PRD(NAS) 배포 모드: ask(대화형 확인) | yes(--deploy 자동) | no(--no-deploy 생략)
 DEPLOY_MODE="ask"
+# Wiki AI Agent(WAA): 0=off, 1=auto (WAA_AUTO=1 env로도 활성화)
+WIKI_AGENT="${WAA_AUTO:-1}"
+# Wiki RAG(SQLite+Ollama) auto index: 0=off, 1=auto
+WIKI_RAG_INDEX="${WIKI_RAG_AUTO:-1}"
 
 # ── Functions ──
 
@@ -103,6 +107,10 @@ for arg in "$@"; do
         --interactive) INTERACTIVE=1 ;;
         --deploy) DEPLOY_MODE="yes" ;;
         --no-deploy) DEPLOY_MODE="no" ;;
+        --wiki-agent) WIKI_AGENT=1 ;;
+        --no-wiki-agent) WIKI_AGENT=0 ;;
+        --wiki-rag) WIKI_RAG_INDEX=1 ;;
+        --no-wiki-rag) WIKI_RAG_INDEX=0 ;;
         --help|-h)
             echo "Usage: $0 \"commit message\""
             echo "       $0 --auto                  (auto-generate from log)"
@@ -110,6 +118,8 @@ for arg in "$@"; do
             echo "       $0 --auto --interactive    (interactive branch/menu + auto commit message)"
             echo "       $0 --auto --deploy         (sync + PRD 배포 자동)"
             echo "       $0 --auto --no-deploy      (sync, 배포 묻지 않음)"
+            echo "       $0 --auto --wiki-agent     (sync + WAA wiki 문서 자동 생성)"
+            echo "       $0 --auto --no-wiki-rag    (wiki RAG 자동색인 끄기, 기본: 켬)"
             echo "       $0 --status                (show sync status)"
             exit 0 ;;
     esac
@@ -265,6 +275,47 @@ echo "[1/4] Staging all changes..."
 git add -A || { echo "FAILED: git add"; exit 1; }
 echo "  ok"
 echo
+
+# ── [1.5] Wiki AI Agent (WAA) optional auto-generate ──
+if [ "$WIKI_AGENT" = "1" ]; then
+    echo "[1.5] Wiki AI Agent (WAA) auto-generate..."
+    WAA_SCRIPT="$ROOT_DIR/scripts/waa_agent.py"
+    if [ -f "$WAA_SCRIPT" ]; then
+        if "$PYTHON" "$WAA_SCRIPT" --auto --skip-push 2>&1 | sed 's/^/    /'; then
+            git add -A wiki/ AGENTS.md docs/ 2>/dev/null || true
+            echo "  WAA: done"
+        else
+            echo "  WARN: WAA failed (non-fatal, continuing sync)"
+        fi
+    else
+        echo "  WARN: scripts/waa_agent.py not found"
+    fi
+    echo
+fi
+
+# ── [1.6] Wiki RAG auto-index (SQLite+Ollama) ──
+if [ "$WIKI_RAG_INDEX" = "1" ]; then
+    RAG_SCRIPT="$ROOT_DIR/scripts/wiki_rag.py"
+    if [ -f "$RAG_SCRIPT" ] && [ -d "$ROOT_DIR/wiki" ]; then
+        echo "[1.6] Wiki RAG auto-index..."
+        mkdir -p "$ROOT_DIR/.rag"
+        RAG_DB="$ROOT_DIR/.rag/wiki.sqlite3"
+        RAG_LOG="$ROOT_DIR/.rag/wiki-index.log"
+        RAG_BACKEND="${WIKI_RAG_BACKEND:-ollama}"
+        RAG_MODEL="${OLLAMA_EMBED_MODEL:-nomic-embed-text}"
+        if [ "${WIKI_RAG_BACKGROUND:-1}" = "1" ]; then
+            nohup "$PYTHON" "$RAG_SCRIPT" index --root "$ROOT_DIR/wiki" --db "$RAG_DB" --backend "$RAG_BACKEND" --ollama-model "$RAG_MODEL" >"$RAG_LOG" 2>&1 &
+            echo "  RAG: background index started (pid=$!, log=$RAG_LOG, backend=$RAG_BACKEND)"
+        else
+            if "$PYTHON" "$RAG_SCRIPT" index --root "$ROOT_DIR/wiki" --db "$RAG_DB" --backend "$RAG_BACKEND" --ollama-model "$RAG_MODEL" 2>&1 | tail -5 | sed 's/^/    /'; then
+                echo "  RAG: indexed"
+            else
+                echo "  WARN: RAG index failed (non-fatal)"
+            fi
+        fi
+    fi
+    echo
+fi
 
 if [ "$AUTO" = "1" ]; then
     echo "[2/4] Generating commit message..."
