@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
+
 import 'app_logger.dart';
 import 'constants.dart';
 import 'fixed_config_db.dart';
@@ -736,12 +738,26 @@ class ServerConfigService {
     return _normalizeCandidates(base, skipInternal: skipInternal);
   }
 
+  /// PRD-only 빌드에서는 DEV/TEST 잔존 후보(.3/.5 호스트, 18088/18091/15060 포트, nas2)를
+  /// discovery candidate에서 원천 배제한다. PRD가 DEV/TEST 서버로 drifted 되어
+  /// "No route to host(.5:18088)" 같은 반복 실패를 방지한다.
+  static final RegExp _prdNoiseHosts = RegExp(r'192\.168\.11\.(?:3|5)(?!\d)');
+
+  @visibleForTesting
+  static bool prdNoiseCandidate(String u, {bool prdOnly = true}) =>
+      prdOnly &&
+      (_prdNoiseHosts.hasMatch(u) ||
+          u.contains(':18088') ||
+          u.contains(':18091') ||
+          u.contains(':15060') ||
+          u.contains('://nas2:') ||
+          u.contains('://nas2/'));
+
   List<String> _normalizeCandidates(List<String> base, {bool skipInternal = false}) {
     String toHttp(String u) => u.replaceFirst(RegExp(r'^https://', caseSensitive: false), 'http://');
     bool isInternal(String u) => u.contains('192.168.') || u.contains('10.0.') || u.contains('MacPro.local') || u.contains('localhost') || u.startsWith('http://127.0.0.1');
     final prdOnly = AppEnvConfig.env.toLowerCase() == 'prd';
-    bool isLegacyPrdNoise(String u) =>
-        prdOnly && (u.contains('192.168.11.3') || u.contains('://nas2:') || u.contains('://nas2/'));
+    bool isLegacyPrdNoise(String u) => prdNoiseCandidate(u, prdOnly: prdOnly);
     final seen = <String>{};
     return [
       for (final u in base.map(toHttp))
