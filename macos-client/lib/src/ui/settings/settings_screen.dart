@@ -31,6 +31,7 @@ class SettingsScreen extends StatefulWidget {
 class _SettingsScreenState extends State<SettingsScreen> {
   final _authExt = TextEditingController();
   final _authKey = TextEditingController();
+  final _authSipPw = TextEditingController();
   final _domain = TextEditingController();
   final _port = TextEditingController();
   final _ws = TextEditingController();
@@ -71,6 +72,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       _ops.text = cfg.opsBaseUrl;
       _authExt.text = auth.authExtension;
       _authKey.text = auth.clientKey;
+      _authSipPw.text = auth.sipPassword;
       _auth = auth;
       _loading = false;
     });
@@ -90,6 +92,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   void dispose() {
     _authExt.dispose();
     _authKey.dispose();
+    _authSipPw.dispose();
     _domain.dispose();
     _port.dispose();
     _ws.dispose();
@@ -191,6 +194,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       _auth = profileAuth;
       _authExt.text = profileAuth.authExtension;
       _authKey.text = profileAuth.clientKey;
+      _authSipPw.text = profileAuth.sipPassword;
       _autoMsg = '${profile.label} 프로필 전환 중 서버 정보 동기화...';
     });
     // 프로파일 전환 시 서버 manifest를 먼저 갱신해 최신 DEV/PRD/TEST/외부망 값을 반영
@@ -207,12 +211,16 @@ class _SettingsScreenState extends State<SettingsScreen> {
     } else {
       final ext = profileAuth.authExtension.trim();
       final oldExt = oldCfg?.username.trim() ?? '';
-      // SIP 비밀번호: OPS 주소록 sipPassword 우선, DEV에서만 devQuickAccounts 폴백. OPS clientKey를 SIP 비밀번호로 사용하지 않는다.
+      // SIP 비밀번호 우선순위: 수동 입력(설정) > OPS 주소록 sipPassword > DEV devQuickAccounts
       final cache = AddressBookCache.load();
       final bound = cache?.directory.contacts.where((c) => c.extension == ext).firstOrNull;
-      final pw = (bound?.sipPassword != null && bound!.sipPassword!.isNotEmpty)
-          ? bound.sipPassword!
-          : (AppEnvConfig.env.toLowerCase() != 'prd' ? AppConstants.devQuickAccounts[ext] : null);
+      final manualSipPw = profileAuth.sipPassword.trim();
+      final dirSipPw = bound?.sipPassword?.trim() ?? '';
+      final pw = manualSipPw.isNotEmpty
+          ? manualSipPw
+          : (dirSipPw.isNotEmpty
+              ? dirSipPw
+              : (AppEnvConfig.env.toLowerCase() != 'prd' ? AppConstants.devQuickAccounts[ext] : null));
       if (ext.isNotEmpty && pw != null && pw.isNotEmpty && profileAuth.isVerified) {
         final nextSip = SipConfig.webrtc(
           username: ext,
@@ -377,10 +385,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
         : ServerConfigService.instance.current.opsBaseUrl;
     // OPS는 HTTP-only. https:// 입력도 http://로 정규화.
     final base = rawBase.replaceFirst(RegExp(r'^https://', caseSensitive: false), 'http://');
-    await ClientAuthStore.instance().applyInput(extension: ext, clientKey: key);
+    final sipPw = _authSipPw.text.trim();
+    await ClientAuthStore.instance().applyInput(extension: ext, clientKey: key, sipPassword: sipPw);
     AppLogger.instance.ui('SETTINGS', 'authVerify', params: {
       'ext': ext,
       'key': key.isNotEmpty ? '***' : '',
+      'sipPw': sipPw.isNotEmpty ? '***' : '',
       'opsBase': base,
     });
     final result = await _verifyAgainstServer(base, ext, key);
@@ -444,10 +454,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
       setState(() => _verifyMsg = '인증 내선과 OPS 클라이언트 키를 모두 입력하세요.');
       return;
     }
-    await ClientAuthStore.instance().applyInput(extension: ext, clientKey: key);
+    final sipPw = _authSipPw.text.trim();
+    await ClientAuthStore.instance().applyInput(extension: ext, clientKey: key, sipPassword: sipPw);
     AppLogger.instance.ui('SETTINGS', 'authVerifyOffline', params: {
       'ext': ext,
       'key': key.isNotEmpty ? '***' : '',
+      'sipPw': sipPw.isNotEmpty ? '***' : '',
     });
     final st = await ClientAuthStore.instance()
         .markLocalVerified(reason: '외부망: OPS 접근 불가, SIP 자격으로 로컬 인증');
@@ -495,8 +507,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
     setState(() {
       _authExt.clear();
       _authKey.clear();
+      _authSipPw.clear();
       _auth = st;
-      _verifyMsg = '인증 정보를 초기화했습니다(키/인증 내선).';
+      _verifyMsg = '인증 정보를 초기화했습니다(키/인증 내선/SIP 비밀번호).';
     });
     AppLogger.instance.ui('SETTINGS', 'authReset', params: {'reason': '사용자 재설정'});
   }
@@ -638,6 +651,17 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         border: OutlineInputBorder(),
                       ),
                       obscureText: true,
+                      textInputAction: TextInputAction.next,
+                    ),
+                    const SizedBox(height: 8),
+                    TextField(
+                      controller: _authSipPw,
+                      decoration: const InputDecoration(
+                        labelText: 'SIP 비밀번호(수동 입력)',
+                        hintText: 'Asterisk/PJSIP 내선 비밀번호',
+                        border: OutlineInputBorder(),
+                      ),
+                      obscureText: true,
                       textInputAction: TextInputAction.done,
                       onSubmitted: (_) => _verifying ? null : _verifyAuth(),
                     ),
@@ -681,7 +705,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     ],
                     const SizedBox(height: 8),
                     const Text(
-                        '※ Ops 클라이언트 키는 연락처/설정 동기화용이며 SIP 비밀번호와 별개입니다. 10회 실패 시 키/인증내선만 로컬 초기화됩니다(서버 자동 폐기 없음).',
+                        '※ OPS 클라이언트 키는 연락처/설정 동기화용, SIP 비밀번호는 Asterisk 등록용입니다. 수동 입력 SIP 비밀번호가 있으면 우선 사용합니다. 10회 실패 시 키/인증내선/SIP 비밀번호는 로컬 유지됩니다(서버 자동 폐기 없음).',
                         style: TextStyle(fontSize: 12, color: Colors.grey)),
                   ]),
             ),

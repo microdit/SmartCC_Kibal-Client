@@ -371,10 +371,14 @@ class _AddressBookScreenState extends State<AddressBookScreen>
         break;
       }
     }
-    // 오프라인/주소록 미동기화 시 DEV 빠른 계정 매핑으로 폴백 (수동 테스트용, PRD 제외)
-    final password = (bound?.sipPassword != null && bound!.sipPassword!.isNotEmpty)
-        ? bound.sipPassword!
-        : (AppEnvConfig.env.toLowerCase() != 'prd' ? AppConstants.devQuickAccounts[ext] : null);
+    // SIP 비밀번호 우선순위: 설정 수동 입력 > OPS 주소록 sipPassword > DEV devQuickAccounts(PRD 제외)
+    final manualSipPw = _auth.sipPassword.trim();
+    final dirSipPw = bound?.sipPassword?.trim() ?? '';
+    final password = manualSipPw.isNotEmpty
+        ? manualSipPw
+        : (dirSipPw.isNotEmpty
+            ? dirSipPw
+            : (AppEnvConfig.env.toLowerCase() != 'prd' ? AppConstants.devQuickAccounts[ext] : null));
     if (password == null || password.isEmpty) {
       setState(() => _sipError = '$ext SIP 비밀번호를 동기화하지 못했습니다.');
       if (notify && mounted) {
@@ -427,9 +431,15 @@ class _AddressBookScreenState extends State<AddressBookScreen>
       _goSettings('일반 통화는 인증된 상태에서만 가능합니다.');
       return;
     }
-    final password = c.sipPassword;
+    final manualSipPw = _auth.sipPassword.trim();
+    final dirSipPw = c.sipPassword?.trim() ?? '';
+    final password = manualSipPw.isNotEmpty
+        ? manualSipPw
+        : (dirSipPw.isNotEmpty
+            ? dirSipPw
+            : (AppEnvConfig.env.toLowerCase() != 'prd' ? AppConstants.devQuickAccounts[c.extension] : null));
     if (password == null || password.isEmpty) {
-      _goSettings('SIP 비밀번호를 동기화하지 못했습니다. 인증/동기화를 다시 확인하세요.');
+      _goSettings('SIP 비밀번호를 확인할 수 없습니다. 설정에서 SIP 비밀번호를 입력하거나 주소록 동기화를 확인하세요.');
       return;
     }
     final sip = Provider.of<SipProvider>(context, listen: false);

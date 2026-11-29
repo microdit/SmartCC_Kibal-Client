@@ -9,6 +9,7 @@ class ClientAuthState {
   ClientAuthState({
     required this.authExtension,
     required this.clientKey,
+    required this.sipPassword,
     required this.status,
     required this.failCount,
     this.lastVerifiedAt,
@@ -17,6 +18,7 @@ class ClientAuthState {
 
   final String authExtension;
   final String clientKey; // 민감
+  final String sipPassword; // 민감, SIP REGISTER용
   final ClientAuthStatus status;
   final int failCount;
   final String? lastVerifiedAt;
@@ -33,6 +35,7 @@ class ClientAuthState {
   ClientAuthState copyWith({
     String? authExtension,
     String? clientKey,
+    String? sipPassword,
     ClientAuthStatus? status,
     int? failCount,
     String? lastVerifiedAt,
@@ -42,6 +45,7 @@ class ClientAuthState {
       ClientAuthState(
         authExtension: authExtension ?? this.authExtension,
         clientKey: clientKey ?? this.clientKey,
+        sipPassword: sipPassword ?? this.sipPassword,
         status: status ?? this.status,
         failCount: failCount ?? this.failCount,
         lastVerifiedAt: lastVerifiedAt ?? this.lastVerifiedAt,
@@ -51,6 +55,7 @@ class ClientAuthState {
   static ClientAuthState empty() => ClientAuthState(
         authExtension: '',
         clientKey: '',
+        sipPassword: '',
         status: ClientAuthStatus.unauthenticated,
         failCount: 0,
       );
@@ -58,6 +63,7 @@ class ClientAuthState {
   Map<String, dynamic> toPublicJson() => {
         'authExtension': authExtension,
         'hasKey': clientKey.isNotEmpty,
+        'hasSipPassword': sipPassword.isNotEmpty,
         'status': status.name,
         'failCount': failCount,
         'lastVerifiedAt': lastVerifiedAt,
@@ -74,6 +80,7 @@ class ClientAuthStore {
 
   String _kExt([String? p]) => 'client.auth.${p ?? _profile}.extension';
   String _kKey([String? p]) => 'client.auth.${p ?? _profile}.key';
+  String _kSip([String? p]) => 'client.auth.${p ?? _profile}.sip_password';
   String _kState([String? p]) => 'client.auth.${p ?? _profile}.state';
 
   ClientAuthState _state = ClientAuthState.empty();
@@ -97,20 +104,24 @@ class ClientAuthStore {
     try {
       var ext = await _secure.read(_kExt(p));
       var key = await _secure.read(_kKey(p));
+      var sipPw = await _secure.read(_kSip(p));
       var metaRaw = await _secure.read(_kState(p));
       // migrate legacy global keys once (dev only)
       if (ext == null && key == null && metaRaw == null && p == 'dev') {
         ext = await _secure.read('client.auth.extension');
         key = await _secure.read('client.auth.key');
+        sipPw = await _secure.read('client.auth.sip_password');
         metaRaw = await _secure.read('client.auth.state');
-        if (ext != null || key != null || metaRaw != null) {
+        if (ext != null || key != null || metaRaw != null || sipPw != null) {
           await _secure.write(_kExt(p), ext ?? '');
           if (key != null && key.isNotEmpty) await _secure.write(_kKey(p), key);
+          if (sipPw != null && sipPw.isNotEmpty) await _secure.write(_kSip(p), sipPw);
           if (metaRaw != null) await _secure.write(_kState(p), metaRaw);
         }
       }
       ext ??= '';
       key ??= '';
+      sipPw ??= '';
       ClientAuthStatus status = ClientAuthStatus.unauthenticated;
       int fail = 0;
       String? lastVerifiedAt;
@@ -133,6 +144,7 @@ class ClientAuthStore {
       _state = ClientAuthState(
         authExtension: ext,
         clientKey: key,
+        sipPassword: sipPw,
         status: status,
         failCount: fail.clamp(0, ClientAuthState.maxFailCount),
         lastVerifiedAt: lastVerifiedAt,
@@ -151,6 +163,11 @@ class ClientAuthStore {
     } else {
       await _secure.write(_kKey(), _state.clientKey);
     }
+    if (_state.sipPassword.isEmpty) {
+      await _secure.delete(_kSip());
+    } else {
+      await _secure.write(_kSip(), _state.sipPassword);
+    }
     await _secure.write(
       _kState(),
       jsonEncode({
@@ -161,15 +178,18 @@ class ClientAuthStore {
     );
   }
 
-  /// 새 입력 적용(Enter 검증 전): 값 교체 + 미검증 상태 전환(정책: 새 입력 시 교체/무효화)
-  Future<ClientAuthState> applyInput(
-      {required String extension, required String clientKey}) async {
+  /// 새 입력 적용(Enter 검증 전): 값 교체 + 미검증 상태 전환
+  Future<ClientAuthState> applyInput({
+    required String extension,
+    required String clientKey,
+    String? sipPassword,
+  }) async {
     _state = _state.copyWith(
       authExtension: extension.trim(),
       clientKey: clientKey.trim(),
+      sipPassword: (sipPassword ?? _state.sipPassword).trim(),
       status: ClientAuthStatus.verifying,
       clearError: true,
-      // failCount 유지? 재시도 누적 의미가 있으나 새 자격이면 0이 자연스러움; 정책상 10회 실패 누적 기준은 검증 실패 시 증가로 처리
     );
     await _persist();
     return _state;
@@ -216,9 +236,10 @@ class ClientAuthStore {
       _state = ClientAuthState(
         authExtension: _state.authExtension,
         clientKey: _state.clientKey,
+        sipPassword: _state.sipPassword,
         status: ClientAuthStatus.unauthenticated,
         failCount: ClientAuthState.maxFailCount,
-        lastError: reason ?? '인증 실패가 반복되었습니다. 키/내선은 유지됩니다.',
+        lastError: reason ?? '인증 실패가 반복되었습니다. 키/내선/SIP 비밀번호는 유지됩니다.',
       );
       await _persist();
       AppLogger.instance.w('OPS client auth locked (credentials kept)');
@@ -234,13 +255,14 @@ class ClientAuthStore {
     return _state;
   }
 
-  /// 정책 초기화: 인증 내선·OPS 키만 초기화(서버 무변경)
+  /// 정책 초기화: 인증 내선·OPS 키·SIP 비밀번호 초기화(서버 무변경)
   Future<ClientAuthState> resetAuth({String? reason}) async {
     final keepFailNote =
         reason?.contains('10회') == true ? ClientAuthState.maxFailCount : 0;
     _state = ClientAuthState(
       authExtension: '',
       clientKey: '',
+      sipPassword: '',
       status: ClientAuthStatus.unauthenticated,
       failCount: 0,
       lastError: reason,
@@ -249,7 +271,7 @@ class ClientAuthStore {
       _state = _state.copyWith(failCount: ClientAuthState.maxFailCount);
     }
     await _persist();
-    AppLogger.instance.i('OPS client auth locally reset (key/extension only)');
+    AppLogger.instance.i('OPS client auth locally reset (key/extension/sip-password)');
     return _state;
   }
 }
