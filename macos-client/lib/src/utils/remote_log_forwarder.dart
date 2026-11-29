@@ -97,7 +97,7 @@ class RemoteLogForwarder {
 
   static String _httpUrl(String url) =>
       url.replaceFirst(RegExp(r'^https://', caseSensitive: false), 'http://');
-  static String _sanitizeUrl(String url) => url.replaceAll('192.168.11.3', '192.168.11.2');
+  static String _sanitizeUrl(String url) => RemoteLogSettings.sanitizeUrl(url);
 
   /// 앱 시작 시 1회. AppLogger.init() 이후 호출.
   Future<void> start() async {

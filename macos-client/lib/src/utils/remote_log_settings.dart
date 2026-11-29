@@ -71,10 +71,21 @@ class RemoteLogSettings {
         includeStats: includeStats,
       );
 
-  static String _sanitizeUrl(String url) {
+  static final RegExp _legacyPrdHost3 = RegExp(r'192\.168\.11\.3(?!\d)');
+  static final RegExp _legacyPrdHost5 = RegExp(r'192\.168\.11\.5(?!\d)');
+
+  static String sanitizeUrl(String url, {bool? prd}) {
+    final isPrd = prd ?? (AppConstants.appEnv.toLowerCase() == 'prd');
     // 레거시 PRD 192.168.11.3 → 192.168.11.2 교정
-    return url.replaceAll('192.168.11.3', '192.168.11.2');
+    var normalized = url.replaceAll(_legacyPrdHost3, '192.168.11.2');
+    // PRD 프로파일에 남은 DEV 주소 192.168.11.5 → 192.168.11.2 교정
+    if (isPrd) {
+      normalized = normalized.replaceAll(_legacyPrdHost5, '192.168.11.2');
+    }
+    return normalized;
   }
+
+  static String _sanitizeUrl(String url) => sanitizeUrl(url);
 
   static RemoteLogSettings load() {
     try {

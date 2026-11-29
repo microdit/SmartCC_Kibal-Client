@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
+
 import 'app_logger.dart';
 import 'constants.dart';
 import 'fixed_config_db.dart';
@@ -247,21 +249,19 @@ class ConnectionProfileStore {
     final wsServer = (m['wsServer'] ?? '').toString().trim();
     final opsBaseUrl = (m['opsBaseUrl'] ?? '').toString().trim();
     final clientLogUrl = (m['clientLogUrl'] ?? '').toString().trim();
-    const legacyHost = '192.168.11.3';
-    const newHost = '192.168.11.2';
-    final hasLegacy = sipDomain == legacyHost ||
-        wsServer.contains(legacyHost) ||
-        opsBaseUrl.contains(legacyHost) ||
-        clientLogUrl.contains(legacyHost);
+    final hasLegacy = _hasLegacyPrdHost(sipDomain) ||
+        _hasLegacyPrdHost(wsServer) ||
+        _hasLegacyPrdHost(opsBaseUrl) ||
+        _hasLegacyPrdHost(clientLogUrl);
     if (!hasLegacy) return;
-    m['sipDomain'] = sipDomain.replaceAll(legacyHost, newHost);
-    m['wsServer'] = wsServer.replaceAll(legacyHost, newHost);
-    m['opsBaseUrl'] = opsBaseUrl.replaceAll(legacyHost, newHost);
-    m['clientLogUrl'] = clientLogUrl.replaceAll(legacyHost, newHost);
+    m['sipDomain'] = _replaceLegacyPrdHost(sipDomain);
+    m['wsServer'] = _replaceLegacyPrdHost(wsServer);
+    m['opsBaseUrl'] = _replaceLegacyPrdHost(opsBaseUrl);
+    m['clientLogUrl'] = _replaceLegacyPrdHost(clientLogUrl);
     _data[ConnectionProfile.prd.name] = m;
     try {
       _save();
-      AppLogger.instance.i('PRD 프로파일 레거시 주소 마이그레이션: $legacyHost -> $newHost');
+      AppLogger.instance.i('PRD 프로파일 레거시 주소 마이그레이션: .3/.5 -> .2');
     } catch (_) {}
   }
 
@@ -288,40 +288,52 @@ class ConnectionProfileStore {
     _save();
   }
 
+  static final RegExp _legacyPrdHostPattern =
+      RegExp(r'192\.168\.11\.(?:3|5)(?!\d)');
+
+  static bool _hasLegacyPrdHost(String value) =>
+      _legacyPrdHostPattern.hasMatch(value);
+
+  static String _replaceLegacyPrdHost(String value) =>
+      value.replaceAll(_legacyPrdHostPattern, '192.168.11.2');
+
   static Map<String, dynamic> _sanitizePrdMap(Map<String, dynamic> m) {
     if (m.isEmpty) return m;
-    const legacy = '192.168.11.3';
-    const prd = '192.168.11.2';
     String s(String k) => (m[k] ?? '').toString();
     final sip = s('sipDomain');
     final ws = s('wsServer');
     final ops = s('opsBaseUrl');
     final log = s('clientLogUrl');
-    if (sip == legacy || ws.contains(legacy) || ops.contains(legacy) || log.contains(legacy)) {
+    if (_hasLegacyPrdHost(sip) ||
+        _hasLegacyPrdHost(ws) ||
+        _hasLegacyPrdHost(ops) ||
+        _hasLegacyPrdHost(log)) {
       return {
         ...m,
-        'sipDomain': sip.replaceAll(legacy, prd),
-        'wsServer': ws.replaceAll(legacy, prd),
-        'opsBaseUrl': ops.replaceAll(legacy, prd),
-        'clientLogUrl': log.replaceAll(legacy, prd),
+        'sipDomain': _replaceLegacyPrdHost(sip),
+        'wsServer': _replaceLegacyPrdHost(ws),
+        'opsBaseUrl': _replaceLegacyPrdHost(ops),
+        'clientLogUrl': _replaceLegacyPrdHost(log),
       };
     }
     return m;
   }
 
+  @visibleForTesting
+  static Map<String, dynamic> sanitizePrdMapForTest(Map<String, dynamic> m) =>
+      _sanitizePrdMap(m);
+
   static ServerConfig _sanitizePrdConfig(ServerConfig cfg) {
-    const legacy = '192.168.11.3';
-    const prd = '192.168.11.2';
-    final hasLegacy = cfg.sipDomain == legacy ||
-        cfg.wsServer.contains(legacy) ||
-        cfg.opsBaseUrl.contains(legacy) ||
-        cfg.clientLogUrl.contains(legacy);
+    final hasLegacy = _hasLegacyPrdHost(cfg.sipDomain) ||
+        _hasLegacyPrdHost(cfg.wsServer) ||
+        _hasLegacyPrdHost(cfg.opsBaseUrl) ||
+        _hasLegacyPrdHost(cfg.clientLogUrl);
     if (!hasLegacy) return cfg;
     return cfg.copyWith(
-      sipDomain: cfg.sipDomain.replaceAll(legacy, prd),
-      wsServer: cfg.wsServer.replaceAll(legacy, prd),
-      opsBaseUrl: cfg.opsBaseUrl.replaceAll(legacy, prd),
-      clientLogUrl: cfg.clientLogUrl.replaceAll(legacy, prd),
+      sipDomain: _replaceLegacyPrdHost(cfg.sipDomain),
+      wsServer: _replaceLegacyPrdHost(cfg.wsServer),
+      opsBaseUrl: _replaceLegacyPrdHost(cfg.opsBaseUrl),
+      clientLogUrl: _replaceLegacyPrdHost(cfg.clientLogUrl),
     );
   }
 
@@ -335,7 +347,7 @@ class ConnectionProfileStore {
       if (!identical(sanitized, raw) && sanitized.toString() != raw.toString()) {
         _data[profile.name] = sanitized;
         _save();
-        AppLogger.instance.i('PRD 프로파일 192.168.11.3→192.168.11.2 교정 저장');
+        AppLogger.instance.i('PRD 프로파일 192.168.11.3/.5→192.168.11.2 교정 저장');
       }
       map = sanitized;
     }
@@ -715,7 +727,7 @@ class ServerConfigService {
     bool isInternal(String u) => u.contains('192.168.') || u.contains('10.0.') || u.contains('MacPro.local') || u.contains('localhost') || u.startsWith('http://127.0.0.1');
     final prdOnly = AppEnvConfig.env.toLowerCase() == 'prd';
     bool isLegacyPrdNoise(String u) =>
-        prdOnly && (u.contains('192.168.11.3') || u.contains('://nas2:') || u.contains('://nas2/'));
+        prdOnly && (u.contains('192.168.11.3') || u.contains('192.168.11.5') || u.contains('://nas2:') || u.contains('://nas2/'));
     final seen = <String>{};
     return [
       for (final u in base.map(toHttp))

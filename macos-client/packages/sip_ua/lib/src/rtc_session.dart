@@ -1711,7 +1711,9 @@ class RTCSession extends EventManager implements Owner {
           'optional': <dynamic>[],
         };
     offerConstraints['mandatory']['IceRestart'] = true;
-    renegotiate(options: offerConstraints);
+    renegotiate(options: <String, dynamic>{
+      'rtcOfferConstraints': offerConstraints,
+    });
   }
 
   Future<void> _createRTCConnection(Map<String, dynamic> pcConfig,
