@@ -1,12 +1,11 @@
 #!/usr/bin/env python3
-"""Lightweight local Wiki Vector DB / RAG CLI.
+"""Local Wiki Vector DB / RAG CLI.
 
-No external dependencies required (stdlib only). Default embedding is a
-deterministic hashed bag-of-words vector so indexing/search works offline.
-Optional backends can be added later (sentence-transformers, OpenAI, etc.).
+Default embedding backend: Ollama local LLM embeddings (no external cloud API).
+Fallback backend: hashing-bow-v1 (stdlib-only, offline).
 
 Usage:
-  python3 scripts/wiki_rag.py index --root wiki --db .rag/wiki.sqlite3
+  python3 scripts/wiki_rag.py index --root wiki --db .rag/wiki.sqlite3 --backend ollama --ollama-model nomic-embed-text
   python3 scripts/wiki_rag.py search --db .rag/wiki.sqlite3 --query "client log 401" --top-k 5
   python3 scripts/wiki_rag.py status --db .rag/wiki.sqlite3
 """
@@ -19,6 +18,9 @@ import math
 import os
 import re
 import sqlite3
+import time
+import urllib.error
+import urllib.request
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Iterable, List, Sequence, Tuple
@@ -44,24 +46,84 @@ class HashingEmbedder:
         self.dim = dim
 
     def embed(self, text: str) -> List[float]:
-        vec = [0.0] * self.dim
-        tokens = re.findall(r"[A-Za-z0-9_가-힣]+", text.lower())
-        if not tokens:
-            return vec
-        for t in tokens:
-            h = int(hashlib.sha1(t.encode("utf-8")).hexdigest(), 16)
-            idx = h % self.dim
-            sign = 1.0 if (h >> 1) & 1 else -1.0
-            vec[idx] += sign
-        # add lightweight bigrams for phrase signal
-        for a, b in zip(tokens, tokens[1:]):
-            t = a + "_" + b
-            h = int(hashlib.sha1(t.encode("utf-8")).hexdigest(), 16)
-            idx = h % self.dim
-            sign = 1.0 if (h >> 1) & 1 else -1.0
-            vec[idx] += 0.5 * sign
-        norm = math.sqrt(sum(v * v for v in vec)) or 1.0
-        return [v / norm for v in vec]
+        return self.embed_batch([text])[0]
+
+    def embed_batch(self, texts: Sequence[str]) -> List[List[float]]:
+        out = []
+        for text in texts:
+            vec = [0.0] * self.dim
+            tokens = re.findall(r"[A-Za-z0-9_가-힣]+", text.lower())
+            if not tokens:
+                out.append(vec)
+                continue
+            for t in tokens:
+                h = int(hashlib.sha1(t.encode("utf-8")).hexdigest(), 16)
+                idx = h % self.dim
+                sign = 1.0 if (h >> 1) & 1 else -1.0
+                vec[idx] += sign
+            for a, b in zip(tokens, tokens[1:]):
+                t = a + "_" + b
+                h = int(hashlib.sha1(t.encode("utf-8")).hexdigest(), 16)
+                idx = h % self.dim
+                sign = 1.0 if (h >> 1) & 1 else -1.0
+                vec[idx] += 0.5 * sign
+            norm = math.sqrt(sum(v * v for v in vec)) or 1.0
+            out.append([v / norm for v in vec])
+        return out
+
+
+class OllamaEmbedder:
+    name = "ollama"
+
+    def __init__(self, model: str, host: str, timeout: int = 120):
+        self.model = model
+        self.host = host.rstrip("/")
+        self.timeout = timeout
+        self.dim = 0
+
+    def _post(self, path: str, payload: dict) -> dict:
+        url = self.host + path
+        data = json.dumps(payload).encode("utf-8")
+        req = urllib.request.Request(url, data=data, headers={"Content-Type": "application/json"})
+        try:
+            with urllib.request.urlopen(req, timeout=self.timeout) as resp:
+                return json.loads(resp.read().decode("utf-8"))
+        except urllib.error.HTTPError as e:
+            body = e.read().decode("utf-8", errors="ignore")
+            raise RuntimeError(f"Ollama HTTP {e.code} {path}: {body[:300]}") from e
+        except urllib.error.URLError as e:
+            raise RuntimeError(f"Ollama 연결 실패 ({self.host}): {e}. 'ollama serve' 실행 및 OLLAMA_HOST 확인") from e
+
+    def embed(self, text: str) -> List[float]:
+        return self.embed_batch([text])[0]
+
+    def embed_batch(self, texts: Sequence[str]) -> List[List[float]]:
+        if not texts:
+            return []
+        # Prefer /api/embed (batch). Fallback to /api/embeddings (single).
+        try:
+            res = self._post("/api/embed", {"model": self.model, "input": list(texts)})
+            embeddings = res.get("embeddings")
+            if isinstance(embeddings, list) and embeddings:
+                self.dim = len(embeddings[0])
+                return [self._normalize(e) for e in embeddings]
+        except RuntimeError as e:
+            if "HTTP 404" not in str(e):
+                raise
+        out = []
+        for text in texts:
+            res = self._post("/api/embeddings", {"model": self.model, "prompt": text})
+            emb = res.get("embedding")
+            if not isinstance(emb, list):
+                raise RuntimeError(f"Ollama embedding 응답 형식 오류: {res}")
+            self.dim = len(emb)
+            out.append(self._normalize(emb))
+        return out
+
+    @staticmethod
+    def _normalize(vec: Sequence[float]) -> List[float]:
+        norm = math.sqrt(sum(float(v) * float(v) for v in vec)) or 1.0
+        return [float(v) / norm for v in vec]
 
 
 def cosine(a: Sequence[float], b: Sequence[float]) -> float:
@@ -159,34 +221,54 @@ def iter_files(root: Path) -> Iterable[Path]:
         yield p
 
 
+def make_embedder(args: argparse.Namespace):
+    backend = getattr(args, "backend", "ollama")
+    if backend == "hashing":
+        return HashingEmbedder(dim=getattr(args, "dim", DEFAULT_DIM))
+    if backend == "ollama":
+        model = getattr(args, "ollama_model", None) or os.environ.get("OLLAMA_EMBED_MODEL", "nomic-embed-text")
+        host = getattr(args, "ollama_host", None) or os.environ.get("OLLAMA_HOST", "http://127.0.0.1:11434")
+        return OllamaEmbedder(model=model, host=host)
+    raise SystemExit(f"unknown backend: {backend}")
+
+
 def cmd_index(args: argparse.Namespace) -> int:
     root = Path(args.root).resolve()
     db = Path(args.db).resolve()
     if not root.exists():
         raise SystemExit(f"root not found: {root}")
-    embedder = HashingEmbedder(dim=args.dim)
+    embedder = make_embedder(args)
     conn = connect(db)
     seen = set()
     files = list(iter_files(root))
-    inserted = updated = skipped = 0
+    inserted = updated = 0
+    batch_size = max(1, getattr(args, "batch_size", 32))
     for fp in files:
-        for ch in chunk_markdown(fp, root):
-            seen.add(ch.sha1)
-            vec = embedder.embed(ch.heading + "\n" + ch.text)
-            row = conn.execute("SELECT id FROM chunks WHERE sha1=?", (ch.sha1,)).fetchone()
-            payload = (str(root), ch.path, ch.heading, ch.chunk_index, ch.text, ch.sha1, json.dumps(vec), len(vec), embedder.name)
-            if row:
-                conn.execute(
-                    "UPDATE chunks SET root=?,path=?,heading=?,chunk_index=?,text=?,embedding=?,dim=?,backend=?,updated_at=datetime('now') WHERE sha1=?",
-                    (str(root), ch.path, ch.heading, ch.chunk_index, ch.text, json.dumps(vec), len(vec), embedder.name, ch.sha1),
-                )
-                updated += 1
-            else:
-                conn.execute(
-                    "INSERT INTO chunks(root,path,heading,chunk_index,text,sha1,embedding,dim,backend) VALUES(?,?,?,?,?,?,?,?,?)",
-                    payload,
-                )
-                inserted += 1
+        chunks = list(chunk_markdown(fp, root))
+        if not chunks:
+            continue
+        for i in range(0, len(chunks), batch_size):
+            batch = chunks[i:i + batch_size]
+            texts = [ch.heading + "\n" + ch.text for ch in batch]
+            vecs = embedder.embed_batch(texts)
+            for ch, vec in zip(batch, vecs):
+                seen.add(ch.sha1)
+                backend_name = embedder.name if embedder.name != "ollama" else f"ollama:{embedder.model}"
+                payload = (str(root), ch.path, ch.heading, ch.chunk_index, ch.text, ch.sha1, json.dumps(vec), len(vec), backend_name)
+                row = conn.execute("SELECT id FROM chunks WHERE sha1=?", (ch.sha1,)).fetchone()
+                if row:
+                    conn.execute(
+                        "UPDATE chunks SET root=?,path=?,heading=?,chunk_index=?,text=?,embedding=?,dim=?,backend=?,updated_at=datetime('now') WHERE sha1=?",
+                        (str(root), ch.path, ch.heading, ch.chunk_index, ch.text, json.dumps(vec), len(vec), backend_name, ch.sha1),
+                    )
+                    updated += 1
+                else:
+                    conn.execute(
+                        "INSERT INTO chunks(root,path,heading,chunk_index,text,sha1,embedding,dim,backend) VALUES(?,?,?,?,?,?,?,?,?)",
+                        payload,
+                    )
+                    inserted += 1
+        conn.commit()
     # remove stale chunks for this root only
     scanned_paths = {str(fp.relative_to(root)) for fp in files}
     stale_rows = conn.execute("SELECT id, sha1, path, root FROM chunks WHERE root=?", (str(root),)).fetchall()
@@ -194,10 +276,14 @@ def cmd_index(args: argparse.Namespace) -> int:
     for sid in stale_ids:
         conn.execute("DELETE FROM chunks WHERE id=?", (sid,))
     deleted = len(stale_ids)
+    backend_name = embedder.name if embedder.name != "ollama" else f"ollama:{embedder.model}"
     conn.execute("REPLACE INTO meta(key,value) VALUES('root',?)", (str(root),))
-    conn.execute("REPLACE INTO meta(key,value) VALUES('backend',?)", (embedder.name,))
-    conn.execute("REPLACE INTO meta(key,value) VALUES('dim',?)", (str(embedder.dim),))
+    conn.execute("REPLACE INTO meta(key,value) VALUES('backend',?)", (backend_name,))
+    conn.execute("REPLACE INTO meta(key,value) VALUES('dim',?)", (str(embedder.dim or getattr(args,'dim',DEFAULT_DIM)),))
     conn.execute("REPLACE INTO meta(key,value) VALUES('files',?)", (str(len(files)),))
+    if embedder.name == "ollama":
+        conn.execute("REPLACE INTO meta(key,value) VALUES('ollama_model',?)", (embedder.model,))
+        conn.execute("REPLACE INTO meta(key,value) VALUES('ollama_host',?)", (embedder.host,))
     conn.commit()
     total = conn.execute("SELECT COUNT(*) FROM chunks").fetchone()[0]
     conn.close()
@@ -205,7 +291,7 @@ def cmd_index(args: argparse.Namespace) -> int:
         "ok": True,
         "db": str(db),
         "root": str(root),
-        "backend": embedder.name,
+        "backend": backend_name,
         "dim": embedder.dim,
         "files": len(files),
         "inserted": inserted,
@@ -216,18 +302,26 @@ def cmd_index(args: argparse.Namespace) -> int:
     return 0
 
 
+def embedder_from_meta(meta: dict, args: argparse.Namespace):
+    backend = getattr(args, "backend", None) or meta.get("backend", "hashing-bow-v1")
+    if backend == "hashing-bow-v1" or backend == "hashing":
+        return HashingEmbedder(dim=int(meta.get("dim", DEFAULT_DIM)))
+    if backend.startswith("ollama"):
+        model = getattr(args, "ollama_model", None) or meta.get("ollama_model") or backend.split(":", 1)[-1]
+        if model == "ollama":
+            model = os.environ.get("OLLAMA_EMBED_MODEL", "nomic-embed-text")
+        host = getattr(args, "ollama_host", None) or meta.get("ollama_host") or os.environ.get("OLLAMA_HOST", "http://127.0.0.1:11434")
+        return OllamaEmbedder(model=model, host=host)
+    raise SystemExit(f"unknown backend in db: {backend}")
+
+
 def cmd_search(args: argparse.Namespace) -> int:
     db = Path(args.db).resolve()
     if not db.exists():
         raise SystemExit(f"db not found: {db}")
     conn = connect(db)
-    row = conn.execute("SELECT value FROM meta WHERE key='backend'").fetchone()
-    backend = row[0] if row else HashingEmbedder.name
-    dim = int(conn.execute("SELECT value FROM meta WHERE key='dim'").fetchone()[0]) if conn.execute("SELECT value FROM meta WHERE key='dim'").fetchone() else DEFAULT_DIM
-    # re-open for dim safely
-    dim_row = conn.execute("SELECT value FROM meta WHERE key='dim'").fetchone()
-    dim = int(dim_row[0]) if dim_row else DEFAULT_DIM
-    embedder = HashingEmbedder(dim=dim)
+    meta = dict(conn.execute("SELECT key,value FROM meta").fetchall())
+    embedder = embedder_from_meta(meta, args)
     qvec = embedder.embed(args.query)
     rows = conn.execute("SELECT path,heading,chunk_index,text,embedding,backend FROM chunks").fetchall()
     scored = []
@@ -250,7 +344,7 @@ def cmd_search(args: argparse.Namespace) -> int:
             "backend": b,
             "snippet": snippet,
         })
-    print(json.dumps({"ok": True, "db": str(db), "query": args.query, "backend": backend, "results": results}, ensure_ascii=False, indent=2))
+    print(json.dumps({"ok": True, "db": str(db), "query": args.query, "backend": meta.get("backend"), "results": results}, ensure_ascii=False, indent=2))
     conn.close()
     return 0
 
@@ -283,13 +377,20 @@ def main() -> int:
     pi = sub.add_parser("index", help="Index markdown/text files into SQLite vector DB")
     pi.add_argument("--root", required=True, help="Root directory to index")
     pi.add_argument("--db", required=True, help="SQLite DB path")
-    pi.add_argument("--dim", type=int, default=DEFAULT_DIM)
+    pi.add_argument("--backend", choices=["ollama", "hashing"], default=os.environ.get("RAG_EMBED_BACKEND", "ollama"))
+    pi.add_argument("--dim", type=int, default=DEFAULT_DIM, help="Hashing backend dimension")
+    pi.add_argument("--ollama-model", default=os.environ.get("OLLAMA_EMBED_MODEL", "nomic-embed-text"))
+    pi.add_argument("--ollama-host", default=os.environ.get("OLLAMA_HOST", "http://127.0.0.1:11434"))
+    pi.add_argument("--batch-size", type=int, default=32)
     pi.set_defaults(func=cmd_index)
 
-    ps = sub.add_parser("search", help="Semantic-ish vector search")
+    ps = sub.add_parser("search", help="Vector search (uses backend from DB meta)")
     ps.add_argument("--db", required=True)
     ps.add_argument("--query", required=True)
     ps.add_argument("--top-k", type=int, default=5)
+    ps.add_argument("--backend", choices=["ollama", "hashing"], default=None)
+    ps.add_argument("--ollama-model", default=os.environ.get("OLLAMA_EMBED_MODEL"))
+    ps.add_argument("--ollama-host", default=os.environ.get("OLLAMA_HOST"))
     ps.set_defaults(func=cmd_search)
 
     pst = sub.add_parser("status", help="Show index status")
