@@ -156,7 +156,7 @@ class _KibalAppState extends State<KibalApp> {
   @override
   Widget build(BuildContext context) {
     return MaterialApp.router(
-      title: 'Kibal macOS $kAppVersion',
+      title: 'Kibal PRD $kAppVersion',
       debugShowCheckedModeBanner: false,
       theme: ThemeData(
         colorScheme: ColorScheme.fromSeed(

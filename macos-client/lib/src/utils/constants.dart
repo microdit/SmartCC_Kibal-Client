@@ -9,7 +9,9 @@ class AppConstants {
   // App Info
   //--------------------------------------------------------------------------
   
-  static const String appName = 'Kibal macOS';
+  static const String appEnv =
+      String.fromEnvironment('APP_ENV', defaultValue: 'prd');
+  static const String appName = 'Kibal PRD';
   static const String appVersion = '0.1.0';
   static const String buildNumber = '1';
   

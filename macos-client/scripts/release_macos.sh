@@ -15,7 +15,7 @@
 #
 # 기본 공유 발행: /Volumes/NetBackup/보관함/개발/Live_Log/macOS_Client_vX.Y.Z.dmg
 # 산출물: build/macos/Build/Products/Release/
-#   macos_client_vX.Y.Z.dmg, macos_client_vX.Y.Z.dmg.sha256
+#   SmartCC_Kibal_PRD_vX.Y.Z.dmg, SmartCC_Kibal_PRD_vX.Y.Z.dmg.sha256
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
@@ -124,8 +124,8 @@ fi
 step 5 "Release 빌드 + DMG"
 ./scripts/build_macos.sh release
 
-APP="$OUT_DIR/macos_client.app"
-DMG="$OUT_DIR/macos_client_${TAG}.dmg"
+APP="$OUT_DIR/SmartCC_Kibal_PRD.app"
+DMG="$OUT_DIR/SmartCC_Kibal_PRD_${TAG}.dmg"
 [ -d "$APP" ] || fail "앱 없음: $APP"
 [ -f "$DMG" ] || fail "DMG 없음: $DMG"
 
@@ -134,23 +134,23 @@ step 6 "산출물 점검"
 PLIST_VER=$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$APP/Contents/Info.plist")
 [ "$PLIST_VER" = "$NEW" ] || fail "Info.plist 버전 불일치: $PLIST_VER != $NEW"
 echo "Info.plist 버전: $PLIST_VER (build $(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$APP/Contents/Info.plist"))"
-echo "아키텍처: $(lipo -archs "$APP/Contents/MacOS/macos_client")"
+echo "아키텍처: $(lipo -archs "$APP/Contents/MacOS/SmartCC_Kibal_PRD")"
 codesign --verify --deep --strict "$APP" || fail "codesign 검증 실패"
 echo "서명: $(codesign -dv "$APP" 2>&1 | sed -n 's/^Signature=//p') (검증 OK)"
 
 MNT=$(hdiutil attach -nobrowse -readonly "$DMG" | awk -F'\t' '/\/Volumes\//{print $NF}')
 trap '[ -n "${MNT:-}" ] && hdiutil detach -quiet "$MNT" 2>/dev/null || true' EXIT
-[ -d "$MNT/macos_client.app" ] || fail "DMG에 앱 없음"
+[ -d "$MNT/SmartCC_Kibal_PRD.app" ] || fail "DMG에 앱 없음"
 [ -L "$MNT/Applications" ] || fail "DMG의 Applications가 바로가기(링크)가 아님 — 끌어다 놓기 설치 불가"
-DMG_VER=$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$MNT/macos_client.app/Contents/Info.plist")
+DMG_VER=$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$MNT/SmartCC_Kibal_PRD.app/Contents/Info.plist")
 [ "$DMG_VER" = "$NEW" ] || fail "DMG 내부 앱 버전 불일치: $DMG_VER"
 hdiutil detach -quiet "$MNT"; MNT=""
-echo "DMG 구성: macos_client.app + Applications 바로가기 (버전 $DMG_VER)"
+echo "DMG 구성: SmartCC_Kibal_PRD.app + Applications 바로가기 (버전 $DMG_VER)"
 
 # ── 7. 체크섬 ──
 step 7 "체크섬"
 SHA=$(shasum -a 256 "$DMG" | awk '{print $1}')
-echo "$SHA  macos_client_${TAG}.dmg" >"$DMG.sha256"
+echo "$SHA  SmartCC_Kibal_PRD_${TAG}.dmg" >"$DMG.sha256"
 SIZE=$(du -h "$DMG" | awk '{print $1}')
 echo "sha256: $SHA ($SIZE)"
 
@@ -177,11 +177,11 @@ fi
 # ── 9. 설치(선택) ──
 if [ "$DO_INSTALL" = 1 ]; then
   step 9 "/Applications 설치"
-  pkill -x macos_client 2>/dev/null && sleep 1 || true
-  rm -rf /Applications/macos_client.app
+  pkill -x SmartCC_Kibal_PRD 2>/dev/null && sleep 1 || true
+  rm -rf /Applications/SmartCC_Kibal_PRD.app
   cp -R "$APP" /Applications/
-  xattr -dr com.apple.quarantine /Applications/macos_client.app 2>/dev/null || true
-  echo "설치 완료: /Applications/macos_client.app"
+  xattr -dr com.apple.quarantine /Applications/SmartCC_Kibal_PRD.app 2>/dev/null || true
+  echo "설치 완료: /Applications/SmartCC_Kibal_PRD.app"
 fi
 
 # ── 10. 커밋·태그(선택) ──
@@ -203,8 +203,8 @@ cat <<EOF
   공통 DMG: ${PUBLISHED_DMG:-해당 없음}
 ------------------------------------------------
   다른 Mac 설치:
-    xattr -d com.apple.quarantine ~/Downloads/macos_client_${TAG}.dmg
-    open ~/Downloads/macos_client_${TAG}.dmg   → 앱을 Applications로 끌어다 놓기
-    xattr -dr com.apple.quarantine /Applications/macos_client.app
+    xattr -d com.apple.quarantine ~/Downloads/SmartCC_Kibal_PRD_${TAG}.dmg
+    open ~/Downloads/SmartCC_Kibal_PRD_${TAG}.dmg   → 앱을 Applications로 끌어다 놓기
+    xattr -dr com.apple.quarantine /Applications/SmartCC_Kibal_PRD.app
 ================================================
 EOF

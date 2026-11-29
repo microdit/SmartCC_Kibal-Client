@@ -1,7 +1,7 @@
 #!/bin/bash
 # Kibal macOS 빌드 — 버전 표기 통일
 #   - pubspec.yaml의 version을 단일 소스로 사용
-#   - DMG 파일명: macos_client_vX.Y.Z.dmg
+#   - DMG 파일명: SmartCC_Kibal_PRD_vX.Y.Z.dmg
 #   - 앱 타이틀바: dart-define APP_VERSION 전달 (KibalApp이 표시)
 #   - Info.plist CFBundleShortVersionString 동기화
 # 사용: ./scripts/build_macos.sh [debug|release] [--no-dmg]
@@ -41,9 +41,9 @@ fi
 flutter build macos --"$CONFIG" --dart-define=APP_VERSION="$TAG"
 
 if [ "$MAKE_DMG" = "1" ]; then
-  DMG_NAME="macos_client_${TAG}.dmg"
+  DMG_NAME="SmartCC_Kibal_PRD_${TAG}.dmg"
   ROOT=$(mktemp -d /tmp/kibal-dmg-root.XXXXXX)
-  cp -R "${OUT_DIR}/macos_client.app" "$ROOT/"
+  cp -R "${OUT_DIR}/SmartCC_Kibal_PRD.app" "$ROOT/"
   # /Applications 바로가기(심볼릭 링크) — 폴더를 만들면 안 됨(끌어다 놓기 설치 불가)
   ln -s /Applications "$ROOT/Applications"
   hdiutil create -volname "SmartCC Kibal macOS Client $TAG" \

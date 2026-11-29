@@ -29,8 +29,8 @@ while [[ $# -gt 0 ]]; do
             echo "  -h, --help      도움말 표시"
             echo ""
             echo "산출물 (프로젝트 루트):"
-            echo "  release: macos_client_vX.Y.Z.dmg  (+ .sha256)"
-            echo "  debug:   macos_client_vX.Y.Z_debug.dmg  (+ .sha256, .app 복사)"
+            echo "  release: SmartCC_Kibal_PRD_vX.Y.Z.dmg  (+ .sha256)"
+            echo "  debug:   SmartCC_Kibal_PRD_vX.Y.Z_debug.dmg  (+ .sha256, .app 복사)"
             echo ""
             echo "참고: --auto 와 --interactive 를 함께 쓰면 마지막 옵션이 적용됩니다."
             exit 0 ;;
@@ -98,7 +98,7 @@ if [ -z "$VERSION" ]; then
 fi
 TAG="v${VERSION}"
 CONFIG_DIR="$(echo "${CONFIG:0:1}" | tr '[:lower:]' '[:upper:]')${CONFIG:1}"
-APP_PATH="$CLIENT_DIR/build/macos/Build/Products/${CONFIG_DIR}/macos_client.app"
+APP_PATH="$CLIENT_DIR/build/macos/Build/Products/${CONFIG_DIR}/SmartCC_Kibal_PRD.app"
 
 echo ">>> 버전: $TAG (build ${BUILD:-1})"
 echo ">>> 앱 산출 경로: $APP_PATH"
@@ -117,10 +117,10 @@ fi
 
 # ── DMG 생성 (프로젝트 루트) ──
 if [ "$CONFIG" = debug ]; then
-    DMG_NAME="macos_client_${TAG}_debug.dmg"
+    DMG_NAME="SmartCC_Kibal_PRD_${TAG}_debug.dmg"
     VOL_NAME="SmartCC Kibal macOS Client ${TAG} Debug"
 else
-    DMG_NAME="macos_client_${TAG}.dmg"
+    DMG_NAME="SmartCC_Kibal_PRD_${TAG}.dmg"
     VOL_NAME="SmartCC Kibal macOS Client ${TAG}"
 fi
 DMG_PATH="$ROOT_DIR/$DMG_NAME"
@@ -142,7 +142,7 @@ fi
 
 # debug 모드 전용 산출물: 루트에 .app 복사 (빠른 실행/테스트용)
 if [ "$CONFIG" = debug ]; then
-    APP_OUT="$ROOT_DIR/macos_client_${TAG}_debug.app"
+    APP_OUT="$ROOT_DIR/SmartCC_Kibal_PRD_${TAG}_debug.app"
     echo "  debug 전용 앱 복사: $APP_OUT"
     rm -rf "$APP_OUT"
     cp -R "$APP_PATH" "$APP_OUT"
@@ -159,6 +159,6 @@ if [ -f "${DMG_PATH}.sha256" ]; then
     echo "  sha256: $(cat "${DMG_PATH}.sha256")"
 fi
 if [ "$CONFIG" = debug ]; then
-    echo "  앱:   $ROOT_DIR/macos_client_${TAG}_debug.app"
+    echo "  앱:   $ROOT_DIR/SmartCC_Kibal_PRD_${TAG}_debug.app"
 fi
 echo "-----------------------------------------------"
