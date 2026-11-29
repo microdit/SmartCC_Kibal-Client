@@ -21,6 +21,8 @@ DEPLOY_MODE="ask"
 WIKI_AGENT="${WAA_AUTO:-1}"
 # Wiki RAG(SQLite+Ollama) auto index: 0=off, 1=auto
 WIKI_RAG_INDEX="${WIKI_RAG_AUTO:-1}"
+# Wiki Auto-Doc (LLM work-history docs): 0=off, 1=auto
+WIKI_AUTO_DOC="${WIKI_AUTO_DOC:-1}"
 
 # ── Functions ──
 
@@ -429,6 +431,16 @@ case "$DEPLOY_MODE" in
         fi
         ;;
 esac
+
+# ── [6] Wiki Auto-Doc (work history -> wiki docs) ──
+if [ "$WIKI_AUTO_DOC" = "1" ] && { [ "$RC" = "0" ] || [ "$RC" = "2" ]; }; then
+    AUTO_DOC_SCRIPT="$ROOT_DIR/scripts/wiki_auto_doc.py"
+    if [ -f "$AUTO_DOC_SCRIPT" ]; then
+        mkdir -p "$ROOT_DIR/.rag"
+        nohup "$PYTHON" "$AUTO_DOC_SCRIPT" run --days 1 >"$ROOT_DIR/.rag/wiki-auto-doc.log" 2>&1 &
+        echo "  Wiki Auto-Doc: background started (pid=$!, log=.rag/wiki-auto-doc.log)"
+    fi
+fi
 
 log_result "PASSED" "$RC"
 [ "$RC" != "0" ] && log_result "FAILED" "$RC"
