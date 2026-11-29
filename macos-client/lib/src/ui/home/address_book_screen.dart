@@ -13,6 +13,7 @@ import '../../utils/client_auth_state.dart';
 import '../../utils/constants.dart';
 import '../../utils/ops_directory.dart';
 import '../../utils/server_config.dart';
+import '../../utils/sip_password_resolver.dart';
 
 class AddressBookScreen extends StatefulWidget {
   const AddressBookScreen({super.key});
@@ -374,11 +375,12 @@ class _AddressBookScreenState extends State<AddressBookScreen>
     // SIP 비밀번호 우선순위: 설정 수동 입력 > OPS 주소록 sipPassword > DEV devQuickAccounts(PRD 제외)
     final manualSipPw = _auth.sipPassword.trim();
     final dirSipPw = bound?.sipPassword?.trim() ?? '';
-    final password = manualSipPw.isNotEmpty
-        ? manualSipPw
-        : (dirSipPw.isNotEmpty
-            ? dirSipPw
-            : (AppEnvConfig.env.toLowerCase() != 'prd' ? AppConstants.devQuickAccounts[ext] : null));
+    final password = SipPasswordResolver.resolve(
+        env: AppEnvConfig.env,
+        manualSipPassword: manualSipPw,
+        directorySipPassword: dirSipPw,
+        extension: ext,
+        devQuickAccounts: AppConstants.devQuickAccounts);
     if (password == null || password.isEmpty) {
       setState(() => _sipError = '$ext SIP 비밀번호를 동기화하지 못했습니다.');
       if (notify && mounted) {
@@ -433,11 +435,12 @@ class _AddressBookScreenState extends State<AddressBookScreen>
     }
     final manualSipPw = _auth.sipPassword.trim();
     final dirSipPw = c.sipPassword?.trim() ?? '';
-    final password = manualSipPw.isNotEmpty
-        ? manualSipPw
-        : (dirSipPw.isNotEmpty
-            ? dirSipPw
-            : (AppEnvConfig.env.toLowerCase() != 'prd' ? AppConstants.devQuickAccounts[c.extension] : null));
+    final password = SipPasswordResolver.resolve(
+        env: AppEnvConfig.env,
+        manualSipPassword: manualSipPw,
+        directorySipPassword: dirSipPw,
+        extension: c.extension,
+        devQuickAccounts: AppConstants.devQuickAccounts);
     if (password == null || password.isEmpty) {
       _goSettings('SIP 비밀번호를 확인할 수 없습니다. 설정에서 SIP 비밀번호를 입력하거나 주소록 동기화를 확인하세요.');
       return;

@@ -18,6 +18,7 @@ import '../../utils/ops_directory.dart';
 import '../../utils/remote_log_forwarder.dart';
 import '../../utils/remote_log_settings.dart';
 import '../../utils/server_config.dart';
+import '../../utils/sip_password_resolver.dart';
 import '../../utils/video_quality_settings.dart';
 import 'remote_log_settings_dialog.dart';
 
@@ -216,11 +217,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
       final bound = cache?.directory.contacts.where((c) => c.extension == ext).firstOrNull;
       final manualSipPw = profileAuth.sipPassword.trim();
       final dirSipPw = bound?.sipPassword?.trim() ?? '';
-      final pw = manualSipPw.isNotEmpty
-          ? manualSipPw
-          : (dirSipPw.isNotEmpty
-              ? dirSipPw
-              : (AppEnvConfig.env.toLowerCase() != 'prd' ? AppConstants.devQuickAccounts[ext] : null));
+      final pw = SipPasswordResolver.resolve(
+          env: AppEnvConfig.env,
+          manualSipPassword: manualSipPw,
+          directorySipPassword: dirSipPw,
+          extension: ext,
+          devQuickAccounts: AppConstants.devQuickAccounts);
       if (ext.isNotEmpty && pw != null && pw.isNotEmpty && profileAuth.isVerified) {
         final nextSip = SipConfig.webrtc(
           username: ext,

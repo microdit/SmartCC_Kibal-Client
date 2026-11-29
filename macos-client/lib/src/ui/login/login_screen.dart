@@ -12,6 +12,7 @@ import '../../utils/constants.dart';
 import '../../utils/formatters.dart';
 import '../../utils/ops_directory.dart';
 import '../../utils/server_config.dart';
+import '../../utils/sip_password_resolver.dart';
 
 /// 로그인/SIP 등록 화면
 /// 
@@ -909,8 +910,13 @@ class _LoginScreenState extends State<LoginScreen> {
     for (final c in _quickContacts) {
       if (c.extension == extension) { matched = c; break; }
     }
-    _passwordController.text = matched?.sipPassword ??
-        (AppEnvConfig.env.toLowerCase() != 'prd' ? AppConstants.devQuickAccounts[extension] ?? '' : '');
+    _passwordController.text = SipPasswordResolver.resolve(
+            env: AppEnvConfig.env,
+            manualSipPassword: '',
+            directorySipPassword: matched?.sipPassword,
+            extension: extension,
+            devQuickAccounts: AppConstants.devQuickAccounts) ??
+        '';
     AppLogger.instance.ui('LOGIN', 'quickConnectFilled',
         params: {'extension': extension, 'source': matched?.sipPassword != null ? 'ops' : 'local'});
   }
