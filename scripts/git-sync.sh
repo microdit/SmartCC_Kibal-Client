@@ -23,6 +23,11 @@ WIKI_AGENT="${WAA_AUTO:-1}"
 WIKI_RAG_INDEX="${WIKI_RAG_AUTO:-1}"
 # Wiki Auto-Doc (LLM work-history docs): 0=off, 1=auto
 WIKI_AUTO_DOC="${WIKI_AUTO_DOC:-1}"
+# DevHub 연동
+DEVHUB_URL="${DEVHUB_URL:-https://192.168.11.2:8095}"
+DEVHUB_API_KEY="${DEVHUB_API_KEY:-}"
+DEVHUB_PROJECT_ID="${DEVHUB_PROJECT_ID:-smartcc-kibal-client}"
+DEVHUB_REPORT="${DEVHUB_REPORT:-1}"
 
 # ── Functions ──
 
@@ -32,6 +37,37 @@ log_result() {
     if [ -f "$log_script" ]; then
         "$PYTHON" "$log_script" "git-sync" "$status" "0" --desc "branch=$BRANCH rc=$rc" 2>/dev/null || true
     fi
+}
+
+devhub_post() {
+    [ "$DEVHUB_REPORT" = "1" ] || return 0
+    [ -n "$DEVHUB_API_KEY" ] || return 0
+    local endpoint="$1" payload="$2"
+    curl -sk --max-time 5 -X POST "$DEVHUB_URL$endpoint" \
+        -H "Content-Type: application/json" \
+        -H "Authorization: Bearer $DEVHUB_API_KEY" \
+        -d "$payload" >/dev/null 2>&1 || true
+}
+
+report_to_devhub() {
+    [ "$DEVHUB_REPORT" = "1" ] || return 0
+    [ -n "$DEVHUB_API_KEY" ] || return 0
+    local head_sha head_msg dirty ahead behind remotes_json machine_id now_iso
+    head_sha=$(git rev-parse --short HEAD 2>/dev/null || echo "")
+    head_msg=$(git log -1 --pretty=%s 2>/dev/null | head -c 200 || echo "")
+    dirty=$(git status --short 2>/dev/null | wc -l | tr -d ' ')
+    counts=$(git rev-list --left-right --count "origin/$BRANCH...HEAD" 2>/dev/null || echo "0 0")
+    behind=$(echo "$counts" | awk '{print $1}'); ahead=$(echo "$counts" | awk '{print $2}')
+    remotes_json=$(git remote -v 2>/dev/null | awk '{print $1" "$2" "$3}' | "$PYTHON" -c 'import sys,json; print(json.dumps([l.strip() for l in sys.stdin if l.strip()]))' 2>/dev/null || echo '[]')
+    machine_id=$(hostname -s 2>/dev/null || hostname 2>/dev/null || echo "unknown")
+    now_iso=$(date '+%Y-%m-%dT%H:%M:%S%z')
+    local status_payload evt_payload
+    status_payload=$("$PYTHON" -c "import json,sys; print(json.dumps({'project_id':sys.argv[1],'machine_id':sys.argv[2],'branch':sys.argv[3],'head':sys.argv[4],'head_message':sys.argv[5],'dirty':int(sys.argv[6]),'ahead':int(sys.argv[7]),'behind':int(sys.argv[8]),'remotes':json.loads(sys.argv[9]),'last_sync_at':sys.argv[10]}))" \
+        "$DEVHUB_PROJECT_ID" "$machine_id" "$BRANCH" "$head_sha" "$head_msg" "$dirty" "$ahead" "$behind" "$remotes_json" "$now_iso" 2>/dev/null) || return 0
+    devhub_post "/api/git-status" "$status_payload"
+    evt_payload=$("$PYTHON" -c "import json,sys; print(json.dumps({'project_id':sys.argv[1],'machine_id':sys.argv[2],'event_type':'git-sync','result':sys.argv[3],'branch':sys.argv[4],'commit_hash':sys.argv[5],'message':sys.argv[6]}))" \
+        "$DEVHUB_PROJECT_ID" "$machine_id" "$1" "$BRANCH" "$head_sha" "$2" 2>/dev/null) || return 0
+    devhub_post "/api/events" "$evt_payload"
 }
 
 report() {
@@ -441,6 +477,10 @@ if [ "$WIKI_AUTO_DOC" = "1" ] && { [ "$RC" = "0" ] || [ "$RC" = "2" ]; }; then
         echo "  Wiki Auto-Doc: background started (pid=$!, log=.rag/wiki-auto-doc.log)"
     fi
 fi
+
+_dh_result="ok"; [ "$RC" = "0" ] || [ "$RC" = "2" ] || _dh_result="fail"
+_dh_msg="git-sync rc=$RC branch=$BRANCH"
+report_to_devhub "$_dh_result" "$_dh_msg" || true
 
 log_result "PASSED" "$RC"
 [ "$RC" != "0" ] && log_result "FAILED" "$RC"
