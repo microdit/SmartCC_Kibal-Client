@@ -932,6 +932,23 @@ class ServerConfigService {
         if (selected == ConnectionProfile.prd) {
           resolved = ConnectionProfileStore._sanitizePrdConfig(resolved);
         }
+        // 사용자가 직접 저장한 설정(source=saved)은 백그라운드/자동 갱신으로 덮어쓰지 않는다.
+        final existingSaved = ConnectionProfileStore.instance.configFor(selected);
+        if (existingSaved != null && existingSaved.source == 'saved') {
+          final kept = existingSaved.copyWith(
+            clientKey: resolved.clientKey.isNotEmpty ? resolved.clientKey : existingSaved.clientKey,
+            clientExtension: resolved.clientExtension.isNotEmpty ? resolved.clientExtension : existingSaved.clientExtension,
+            publicHost: resolved.publicHost ?? existingSaved.publicHost,
+            updatedAt: resolved.updatedAt,
+            manifest: resolved.manifest ?? existingSaved.manifest,
+            turn: resolved.turn ?? existingSaved.turn,
+          );
+          _current = kept;
+          kept.save();
+          ConnectionProfileStore.instance.save(selected, kept);
+          AppLogger.instance.i('서버 설정 갱신: saved 설정 유지, manifest/turn만 반영 via=$base domain=${kept.sipDomain}');
+          return kept;
+        }
         final changed = !resolved.sameAddressAs(_current) ||
             resolved.configVersion != _current.configVersion;
         _current = resolved;
@@ -964,12 +981,15 @@ class ServerConfigService {
       );
       return refreshed ?? _current;
     }
-    // 내부망인데 외부 프로필이면 DEV로 전환
-    if (onLan && _current.sipDomain == 'appletreeda.synology.me') {
+    // 내부망인데 외부 프로필이면 DEV로 전환 (빌드에서 허용된 경우만)
+    if (onLan &&
+        _current.sipDomain == 'appletreeda.synology.me' &&
+        AppEnvConfig.isAllowed(ConnectionProfile.dev)) {
       AppLogger.instance.i('내부망 감지 → DEV 프로필로 자동 전환');
       final cfg = ConnectionProfile.dev.defaultConfig();
       _current = cfg;
       cfg.save();
+      ConnectionProfileStore.instance.save(ConnectionProfile.dev, cfg);
       ConnectionProfileStore.instance.setSelected(ConnectionProfile.dev);
       return cfg;
     }
@@ -983,6 +1003,7 @@ class ServerConfigService {
       final cfg = ConnectionProfile.external.defaultConfig();
       _current = cfg;
       cfg.save();
+      ConnectionProfileStore.instance.save(ConnectionProfile.external, cfg);
       ConnectionProfileStore.instance.setSelected(ConnectionProfile.external);
       return cfg;
     }

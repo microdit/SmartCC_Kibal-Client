@@ -71,17 +71,24 @@ class RemoteLogSettings {
         includeStats: includeStats,
       );
 
+  static String _sanitizeUrl(String url) {
+    // 레거시 PRD 192.168.11.3 → 192.168.11.2 교정
+    return url.replaceAll('192.168.11.3', '192.168.11.2');
+  }
+
   static RemoteLogSettings load() {
     try {
       final file = File(filePath);
       if (!file.existsSync()) return RemoteLogSettings.defaults();
       final json = jsonDecode(file.readAsStringSync()) as Map<String, dynamic>;
       final d = RemoteLogSettings.defaults();
-      return RemoteLogSettings(
+      final rawUrl = (json['url'] as String?)?.trim().isNotEmpty == true
+          ? json['url'] as String
+          : d.url;
+      final sanitizedUrl = _sanitizeUrl(rawUrl);
+      final s = RemoteLogSettings(
         mode: RemoteLogMode.fromName(json['mode'] as String?),
-        url: (json['url'] as String?)?.trim().isNotEmpty == true
-            ? json['url'] as String
-            : d.url,
+        url: sanitizedUrl,
         key: (json['key'] as String?) ?? d.key,
         levels: ((json['levels'] as List?)?.cast<String>().toSet()) ?? d.levels,
         domains:
@@ -93,6 +100,8 @@ class RemoteLogSettings {
           (json['autoSendMinutes'] as num?)?.toInt() ?? d.autoSendMinutes,
         ),
       );
+      if (sanitizedUrl != rawUrl) s.save();
+      return s;
     } catch (_) {
       return RemoteLogSettings.defaults();
     }

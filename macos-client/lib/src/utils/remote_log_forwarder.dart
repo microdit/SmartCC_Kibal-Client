@@ -97,6 +97,7 @@ class RemoteLogForwarder {
 
   static String _httpUrl(String url) =>
       url.replaceFirst(RegExp(r'^https://', caseSensitive: false), 'http://');
+  static String _sanitizeUrl(String url) => url.replaceAll('192.168.11.3', '192.168.11.2');
 
   /// 앱 시작 시 1회. AppLogger.init() 이후 호출.
   Future<void> start() async {
@@ -104,11 +105,12 @@ class RemoteLogForwarder {
     _started = true;
     _startedAt = DateTime.now();
     settings = RemoteLogSettings.load();
-    final normalized = _httpUrl(settings.url);
+    var normalized = _httpUrl(settings.url);
+    normalized = _sanitizeUrl(normalized);
     if (normalized != settings.url) {
       settings.url = normalized;
       settings.save();
-      AppLogger.instance.i('원격 로그 URL HTTP로 정규화: $normalized');
+      AppLogger.instance.i('원격 로그 URL 정규화: $normalized');
     }
 
     // 직전 실행의 미전송분(app-prev.log) 먼저 보충 전송
@@ -160,14 +162,14 @@ class RemoteLogForwarder {
       AppLogger.setLiveLogExtension(extension);
     }
     if (!settings.urlOverridden) {
-      settings.url = AppConstants.opsLogUrl(domain);
+      settings.url = _sanitizeUrl(AppConstants.opsLogUrl(domain));
     }
     requestFlush(immediate: true);
   }
 
   /// 설정 화면에서 변경 후 저장
   void applySettings(RemoteLogSettings next) {
-    next.url = _httpUrl(next.url);
+    next.url = _sanitizeUrl(_httpUrl(next.url));
     settings = next;
     settings.save();
     AppLogger.instance.i(
