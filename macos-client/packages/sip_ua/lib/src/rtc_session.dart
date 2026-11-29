@@ -1710,8 +1710,9 @@ class RTCSession extends EventManager implements Owner {
           'mandatory': <String, dynamic>{},
           'optional': <dynamic>[],
         };
-    final mandatory =
-        Map<String, dynamic>.from(offerConstraints['mandatory'] as Map? ?? {});
+    final Map<String, dynamic> mandatory = Map<String, dynamic>.from(
+        offerConstraints['mandatory'] as Map<Object?, Object?>? ??
+            <String, dynamic>{});
     mandatory['IceRestart'] = true;
     offerConstraints['mandatory'] = mandatory;
     renegotiate(options: <String, dynamic>{
