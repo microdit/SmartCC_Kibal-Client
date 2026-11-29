@@ -2,40 +2,13 @@
   "version": 1,
   "live_log_path": "/Volumes/NetBackup/보관함/개발/Live_Log",
   "profiles": {
-    "dev": {
-      "label": "DEV",
-      "sipDomain": "192.168.11.5",
-      "sipPort": 5060,
-      "wsServer": "ws://192.168.11.5:8088/ws",
-      "opsBaseUrl": "http://192.168.11.5:8091",
-      "clientLogUrl": "http://192.168.11.5:8091/api/client-logs",
-      "secure": false
-    },
     "prd": {
-      "label": "PRD",
+      "label": "PRD (192.168.11.2)",
       "sipDomain": "192.168.11.2",
       "sipPort": 5060,
       "wsServer": "ws://192.168.11.2:8088/ws",
       "opsBaseUrl": "http://192.168.11.2:8091",
       "clientLogUrl": "http://192.168.11.2:8091/api/client-logs",
-      "secure": false
-    },
-    "external": {
-      "label": "외부망",
-      "sipDomain": "appletreeda.synology.me",
-      "sipPort": 8089,
-      "wsServer": "wss://appletreeda.synology.me:8089/ws",
-      "opsBaseUrl": "http://appletreeda.synology.me:8091",
-      "clientLogUrl": "http://appletreeda.synology.me:8091/api/client-logs",
-      "secure": false
-    },
-    "test": {
-      "label": "TEST",
-      "sipDomain": "192.168.11.5",
-      "sipPort": 15060,
-      "wsServer": "ws://192.168.11.5:18088/ws",
-      "opsBaseUrl": "http://192.168.11.5:18091",
-      "clientLogUrl": "http://192.168.11.5:18091/api/client-logs",
       "secure": false
     }
   }

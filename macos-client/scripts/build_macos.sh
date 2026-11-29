@@ -38,7 +38,8 @@ if [ -n "$BUILD" ]; then
 fi
 
 # Flutter 빌드 (dart-define으로 버전 전달 → 타이틀바 표시)
-flutter build macos --"$CONFIG" --dart-define=APP_VERSION="$TAG"
+APP_ENV="${APP_ENV:-prd}"
+flutter build macos --"$CONFIG" --dart-define=APP_VERSION="$TAG" --dart-define=APP_ENV="$APP_ENV"
 
 if [ "$MAKE_DMG" = "1" ]; then
   DMG_NAME="SmartCC_Kibal_PRD_${TAG}.dmg"
