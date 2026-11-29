@@ -682,7 +682,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         border: OutlineInputBorder(),
                       ),
                       items: [
-                        for (final p in ConnectionProfile.values)
+                        for (final p in AppEnvConfig.allowedProfiles())
                           DropdownMenuItem(
                             value: p,
                             child: Text(p.label),

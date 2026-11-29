@@ -8,6 +8,25 @@ import 'fixed_config_db.dart';
 
 enum ConnectionProfile { dev, prd, external, test }
 
+class AppEnvConfig {
+  static const String env =
+      String.fromEnvironment('APP_ENV', defaultValue: 'prd');
+
+  static List<ConnectionProfile> allowedProfiles() {
+    switch (env.toLowerCase()) {
+      case 'dev':
+        return const [ConnectionProfile.dev, ConnectionProfile.external];
+      case 'test':
+        return const [ConnectionProfile.test, ConnectionProfile.external];
+      case 'prd':
+      default:
+        return const [ConnectionProfile.prd];
+    }
+  }
+
+  static bool isAllowed(ConnectionProfile p) => allowedProfiles().contains(p);
+}
+
 extension ConnectionProfileX on ConnectionProfile {
   String get label {
     switch (this) {
@@ -252,16 +271,20 @@ class ConnectionProfileStore {
 
   ConnectionProfile get selected {
     _ensureLoaded();
+    final allowed = AppEnvConfig.allowedProfiles();
     final name = _data['selected'] as String?;
-    return ConnectionProfile.values.firstWhere(
+    final found = ConnectionProfile.values.firstWhere(
       (p) => p.name == name,
-      orElse: () => ConnectionProfile.prd,
+      orElse: () => allowed.first,
     );
+    return allowed.contains(found) ? found : allowed.first;
   }
 
   void setSelected(ConnectionProfile profile) {
     _ensureLoaded();
-    _data['selected'] = profile.name;
+    final allowed = AppEnvConfig.allowedProfiles();
+    final next = allowed.contains(profile) ? profile : allowed.first;
+    _data['selected'] = next.name;
     _save();
   }
 
