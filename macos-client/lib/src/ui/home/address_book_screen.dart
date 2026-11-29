@@ -117,8 +117,19 @@ class _AddressBookScreenState extends State<AddressBookScreen>
     if (sip.sipState == SipClientState.disconnected ||
         sip.sipState == SipClientState.error ||
         sip.sipState == SipClientState.unregistered) {
+      final err = sip.error ?? '';
+      String msg;
+      if (err.contains('401') || err.toLowerCase().contains('unauthorized') || err.contains('Authentication')) {
+        msg = 'SIP 인증 실패(401): 내선 자격/비밀번호를 확인하세요.';
+      } else if (err.contains('시간 초과') || err.toLowerCase().contains('timeout')) {
+        msg = 'SIP 연결 시간 초과: 서버/네트워크를 확인하세요. 자동 재시도 중…';
+      } else if (err.isNotEmpty) {
+        msg = 'SIP 연결 실패: $err';
+      } else {
+        msg = 'SIP 연결이 끊어졌습니다. 자동 복구를 시도 중입니다…';
+      }
       setState(() {
-        _sipError = '네트워크 변경으로 전화연결이 끊어졌습니다. 복구를 시도 중입니다…';
+        _sipError = msg;
       });
     }
   }
