@@ -44,12 +44,15 @@ class OpsDirectory {
   /// 성공 시 [OpsDirectoryFetch.ok], 실패 시 [OpsDirectoryFetch.error].
   /// 실패 시 빈 디렉터리를 정상 데이터로 반환하지 않는다(호출자가 기존 캐시 유지 결정).
   static Future<OpsDirectoryFetch> fetch() async {
-    final base = ServerConfigService.instance.current.opsBaseUrl;
-    const key = AppConstants.opsClientKey;
+    final cfg = ServerConfigService.instance.current;
+    final base = cfg.opsBaseUrl;
+    final key = cfg.clientKey.trim().isNotEmpty ? cfg.clientKey.trim() : AppConstants.opsClientKey;
+    final ext = cfg.clientExtension.trim();
     try {
+      AppLogger.instance.i('OPS directory fetch start base=$base ext=${ext.isNotEmpty ? ext : '-'} key=${key.isNotEmpty ? "***" : "(empty)"}');
       final results = await Future.wait([
-        _get('$base/api/client/contacts', key),
-        _get('$base/api/client/conferences', key),
+        _get('$base/api/client/contacts', key, ext: ext),
+        _get('$base/api/client/conferences', key, ext: ext),
       ]);
       if (results[0].error != null || results[1].error != null) {
         final err = results[0].error ?? results[1].error ?? 'fetch-failed';
@@ -98,7 +101,7 @@ class OpsDirectory {
     }
   }
 
-  static Future<_OpsGetResult> _get(String url, String key) async {
+  static Future<_OpsGetResult> _get(String url, String key, {String ext = ''}) async {
     final client = HttpClient()..connectionTimeout = _timeout;
     try {
       // DEV: self-signed 허용(보안통신 전환 검증용). 운영 배포 시 인증서 신뢰 기반으로 제한 필요.
@@ -107,7 +110,7 @@ class OpsDirectory {
       final cfg = ServerConfigService.instance.current;
       final useKey =
           cfg.clientKey.trim().isNotEmpty ? cfg.clientKey.trim() : key;
-      final useExt = cfg.clientExtension.trim();
+      final useExt = cfg.clientExtension.trim().isNotEmpty ? cfg.clientExtension.trim() : ext;
       if (useKey.isNotEmpty) req.headers.add('X-Client-Key', useKey);
       if (useExt.isNotEmpty && useKey.isNotEmpty) {
         req.headers.add('X-Client-Extension', useExt);
@@ -115,16 +118,19 @@ class OpsDirectory {
       final res = await req.close().timeout(_timeout);
       final body = await res.transform(utf8.decoder).join();
       if (res.statusCode != 200) {
+        AppLogger.instance.w('OPS directory http error: $url status=${res.statusCode} ext=${useExt.isNotEmpty ? useExt : '-'} key=${useKey.isNotEmpty ? "***" : "(empty)"} body=${body.length > 160 ? body.substring(0, 160) : body}');
         return _OpsGetResult.error('http-${res.statusCode}');
       }
       final json = jsonDecode(body) as Map<String, dynamic>;
       if (json['ok'] != true) {
+        AppLogger.instance.w('OPS directory api not ok: $url body=${body.length > 160 ? body.substring(0, 160) : body}');
         return _OpsGetResult.error('api-not-ok');
       }
       final data = json['data'];
+      AppLogger.instance.i('OPS directory ok: $url status=${res.statusCode}');
       return _OpsGetResult.ok(data is Map<String, dynamic> ? data : <String, dynamic>{});
     } catch (e) {
-      AppLogger.instance.w('OPS directory get failed: $url (${e.runtimeType})');
+      AppLogger.instance.w('OPS directory get failed: $url err=${e.runtimeType}: $e');
       return _OpsGetResult.error(e.runtimeType.toString());
     } finally {
       client.close(force: true);

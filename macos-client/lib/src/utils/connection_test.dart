@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'app_logger.dart';
 import 'server_config.dart';
 
 class ConnectionTestResult {
@@ -58,13 +59,16 @@ class ConnectionTestService {
       if (key.isNotEmpty) req.headers.add('X-Client-Key', key);
       if (extension.isNotEmpty) req.headers.add('X-Client-Extension', extension);
       final res = await req.close().timeout(_timeout);
-      await res.transform(utf8.decoder).join();
+      final body = await res.transform(utf8.decoder).join();
+      final ok = res.statusCode == 200;
+      AppLogger.instance.i('CONNTEST ops url=$url status=${res.statusCode} ok=$ok body=${body.length > 120 ? body.substring(0, 120) : body}');
       return ConnectionTestResult(
         label: 'OPS 설정 ($base)',
-        ok: res.statusCode == 200,
+        ok: ok,
         detail: 'HTTP ${res.statusCode}',
       );
     } catch (e) {
+      AppLogger.instance.w('CONNTEST ops failed url=$url err=$e');
       return ConnectionTestResult(
         label: 'OPS 설정 ($base)',
         ok: false,
@@ -81,6 +85,7 @@ class ConnectionTestService {
       final host = uri.host;
       final port = uri.port;
       if (host.isEmpty || port == 0) {
+        AppLogger.instance.w('CONNTEST ws bad url=$wsServer');
         return ConnectionTestResult(
           label: 'WS 포트',
           ok: false,
@@ -89,12 +94,14 @@ class ConnectionTestService {
       }
       final socket = await Socket.connect(host, port, timeout: _timeout);
       socket.destroy();
+      AppLogger.instance.i('CONNTEST ws ok $host:$port');
       return ConnectionTestResult(
         label: 'WS 포트 ($host:$port)',
         ok: true,
         detail: 'TCP 연결 성공',
       );
     } catch (e) {
+      AppLogger.instance.w('CONNTEST ws failed url=$wsServer err=$e');
       return ConnectionTestResult(
         label: 'WS 포트',
         ok: false,
@@ -110,12 +117,15 @@ class ConnectionTestService {
       final req = await client.getUrl(Uri.parse(logUrl)).timeout(_timeout);
       final res = await req.close().timeout(_timeout);
       await res.transform(utf8.decoder).join();
+      final ok = res.statusCode < 500;
+      AppLogger.instance.i('CONNTEST log url=$logUrl status=${res.statusCode} ok=$ok');
       return ConnectionTestResult(
         label: '로그 서버',
-        ok: res.statusCode < 500,
+        ok: ok,
         detail: 'HTTP ${res.statusCode}',
       );
     } catch (e) {
+      AppLogger.instance.w('CONNTEST log failed url=$logUrl err=$e');
       return ConnectionTestResult(
         label: '로그 서버',
         ok: false,

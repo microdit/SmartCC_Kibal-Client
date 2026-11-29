@@ -411,10 +411,11 @@ class RemoteLogForwarder {
           sentLines: _sentLines + lines.length,
           connected: true,
         );
+        AppLogger.instance.i('원격 로그 전송 성공 url=$url status=${response.statusCode} lines=${lines.length} nextOffset=$nextOffset');
         return true;
       }
       _recordFailure('http=${response.statusCode} url=$url');
-      AppLogger.instance.w('원격 로그 전송 HTTP 오류 url=$url status=${response.statusCode}');
+      AppLogger.instance.w('원격 로그 전송 HTTP 오류 url=$url status=${response.statusCode} ext=$useExt key=${useKey.isNotEmpty ? "***" : "(empty)"}');
       return false;
     } catch (e) {
       if (quiet) return null; // 첫 시도 연결 오류는 조용히 새 연결로 재시도
