@@ -247,21 +247,30 @@ class ConnectionProfileStore {
     final wsServer = (m['wsServer'] ?? '').toString().trim();
     final opsBaseUrl = (m['opsBaseUrl'] ?? '').toString().trim();
     final clientLogUrl = (m['clientLogUrl'] ?? '').toString().trim();
-    const legacyHost = '192.168.11.3';
+    const legacyHosts = ['192.168.11.3', '192.168.11.5'];
     const newHost = '192.168.11.2';
-    final hasLegacy = sipDomain == legacyHost ||
-        wsServer.contains(legacyHost) ||
-        opsBaseUrl.contains(legacyHost) ||
-        clientLogUrl.contains(legacyHost);
+    final hasLegacy = legacyHosts.any((h) =>
+        sipDomain == h ||
+        wsServer.contains(h) ||
+        opsBaseUrl.contains(h) ||
+        clientLogUrl.contains(h));
     if (!hasLegacy) return;
-    m['sipDomain'] = sipDomain.replaceAll(legacyHost, newHost);
-    m['wsServer'] = wsServer.replaceAll(legacyHost, newHost);
-    m['opsBaseUrl'] = opsBaseUrl.replaceAll(legacyHost, newHost);
-    m['clientLogUrl'] = clientLogUrl.replaceAll(legacyHost, newHost);
+    String fix(String v) {
+      var out = v;
+      for (final h in legacyHosts) {
+        out = out.replaceAll(h, newHost);
+      }
+      return out;
+    }
+    m['sipDomain'] = fix(sipDomain);
+    m['wsServer'] = fix(wsServer);
+    m['opsBaseUrl'] = fix(opsBaseUrl);
+    m['clientLogUrl'] = fix(clientLogUrl);
     _data[ConnectionProfile.prd.name] = m;
     try {
       _save();
-      AppLogger.instance.i('PRD 프로파일 레거시 주소 마이그레이션: $legacyHost -> $newHost');
+      AppLogger.instance
+          .i('PRD 프로파일 레거시 주소 마이그레이션: ${legacyHosts.join(",")} -> $newHost');
     } catch (_) {}
   }
 
@@ -290,38 +299,55 @@ class ConnectionProfileStore {
 
   static Map<String, dynamic> _sanitizePrdMap(Map<String, dynamic> m) {
     if (m.isEmpty) return m;
-    const legacy = '192.168.11.3';
+    const legacyHosts = ['192.168.11.3', '192.168.11.5'];
     const prd = '192.168.11.2';
     String s(String k) => (m[k] ?? '').toString();
+    String fix(String v) {
+      var out = v;
+      for (final h in legacyHosts) {
+        out = out.replaceAll(h, prd);
+      }
+      return out;
+    }
     final sip = s('sipDomain');
     final ws = s('wsServer');
     final ops = s('opsBaseUrl');
     final log = s('clientLogUrl');
-    if (sip == legacy || ws.contains(legacy) || ops.contains(legacy) || log.contains(legacy)) {
+    final hasLegacy = legacyHosts.any((h) =>
+        sip == h || ws.contains(h) || ops.contains(h) || log.contains(h));
+    if (hasLegacy) {
       return {
         ...m,
-        'sipDomain': sip.replaceAll(legacy, prd),
-        'wsServer': ws.replaceAll(legacy, prd),
-        'opsBaseUrl': ops.replaceAll(legacy, prd),
-        'clientLogUrl': log.replaceAll(legacy, prd),
+        'sipDomain': fix(sip),
+        'wsServer': fix(ws),
+        'opsBaseUrl': fix(ops),
+        'clientLogUrl': fix(log),
       };
     }
     return m;
   }
 
   static ServerConfig _sanitizePrdConfig(ServerConfig cfg) {
-    const legacy = '192.168.11.3';
+    const legacyHosts = ['192.168.11.3', '192.168.11.5'];
     const prd = '192.168.11.2';
-    final hasLegacy = cfg.sipDomain == legacy ||
-        cfg.wsServer.contains(legacy) ||
-        cfg.opsBaseUrl.contains(legacy) ||
-        cfg.clientLogUrl.contains(legacy);
-    if (!hasLegacy) return cfg;
+    bool hasLegacy(String v) => legacyHosts.any((h) => v == h || v.contains(h));
+    String fix(String v) {
+      var out = v;
+      for (final h in legacyHosts) {
+        out = out.replaceAll(h, prd);
+      }
+      return out;
+    }
+    final hit = hasLegacy(cfg.sipDomain) ||
+        hasLegacy(cfg.wsServer) ||
+        hasLegacy(cfg.opsBaseUrl) ||
+        hasLegacy(cfg.clientLogUrl);
+    if (!hit) return cfg;
     return cfg.copyWith(
-      sipDomain: cfg.sipDomain.replaceAll(legacy, prd),
-      wsServer: cfg.wsServer.replaceAll(legacy, prd),
-      opsBaseUrl: cfg.opsBaseUrl.replaceAll(legacy, prd),
-      clientLogUrl: cfg.clientLogUrl.replaceAll(legacy, prd),
+      sipDomain: fix(cfg.sipDomain),
+      wsServer: fix(cfg.wsServer),
+      opsBaseUrl: fix(cfg.opsBaseUrl),
+      clientLogUrl: fix(cfg.clientLogUrl),
     );
   }
 
