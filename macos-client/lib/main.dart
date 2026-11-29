@@ -17,7 +17,9 @@ void main() async {
   await FixedConfigDb.instance.load();
   AppLogger.setLiveLogDirectory(FixedConfigDb.instance.liveLogPath);
   await ConnectionProfileStore.instance.load();
-  final auth = await ClientAuthStore.instance().load();
+  final selectedProfile = ConnectionProfileStore.instance.selected.name;
+  await ClientAuthStore.instance().setActiveProfile(selectedProfile);
+  final auth = await ClientAuthStore.instance().load(profile: selectedProfile);
   if (auth.authExtension.isNotEmpty || auth.clientKey.isNotEmpty) {
     ServerConfigService.instance.updateClientCredentials(
       clientKey: auth.clientKey,

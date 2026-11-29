@@ -69,9 +69,12 @@ class ClientAuthStore {
   static ClientAuthStore? _instance;
   final SecureStore _secure;
 
-  static const _kExt = 'client.auth.extension';
-  static const _kKey = 'client.auth.key';
-  static const _kState = 'client.auth.state'; // non-sensitive json
+  String _profile = 'dev';
+  String get activeProfile => _profile;
+
+  String _kExt([String? p]) => 'client.auth.${p ?? _profile}.extension';
+  String _kKey([String? p]) => 'client.auth.${p ?? _profile}.key';
+  String _kState([String? p]) => 'client.auth.${p ?? _profile}.state';
 
   ClientAuthState _state = ClientAuthState.empty();
   ClientAuthState get state => _state;
@@ -81,14 +84,36 @@ class ClientAuthStore {
     return _instance!;
   }
 
-  Future<ClientAuthState> load() async {
+  Future<void> setActiveProfile(String profile) async {
+    final p = profile.trim().isEmpty ? 'dev' : profile.trim();
+    if (_profile == p) return;
+    _profile = p;
+    await load(profile: p);
+  }
+
+  Future<ClientAuthState> load({String? profile}) async {
+    final p = profile ?? _profile;
+    _profile = p;
     try {
-      final ext = await _secure.read(_kExt) ?? '';
-      final key = await _secure.read(_kKey) ?? '';
+      var ext = await _secure.read(_kExt(p));
+      var key = await _secure.read(_kKey(p));
+      var metaRaw = await _secure.read(_kState(p));
+      // migrate legacy global keys once (dev only)
+      if (ext == null && key == null && metaRaw == null && p == 'dev') {
+        ext = await _secure.read('client.auth.extension');
+        key = await _secure.read('client.auth.key');
+        metaRaw = await _secure.read('client.auth.state');
+        if (ext != null || key != null || metaRaw != null) {
+          await _secure.write(_kExt(p), ext ?? '');
+          if (key != null && key.isNotEmpty) await _secure.write(_kKey(p), key);
+          if (metaRaw != null) await _secure.write(_kState(p), metaRaw);
+        }
+      }
+      ext ??= '';
+      key ??= '';
       ClientAuthStatus status = ClientAuthStatus.unauthenticated;
       int fail = 0;
       String? lastVerifiedAt;
-      final metaRaw = await _secure.read(_kState);
       if (metaRaw != null && metaRaw.isNotEmpty) {
         final meta = jsonDecode(metaRaw) as Map<String, dynamic>;
         status = ClientAuthStatus.values.firstWhere(
@@ -98,7 +123,6 @@ class ClientAuthStore {
         fail = (meta['failCount'] as num?)?.toInt() ?? 0;
         lastVerifiedAt = meta['lastVerifiedAt'] as String?;
       }
-      // 정책: 저장된 verified라도 키/내선 없으면 미인증
       if (ext.isEmpty || key.isEmpty) {
         status = ClientAuthStatus.unauthenticated;
       }
@@ -114,21 +138,21 @@ class ClientAuthStore {
         lastVerifiedAt: lastVerifiedAt,
       );
     } catch (e) {
-      AppLogger.instance.w('ClientAuthStore load 실패: $e');
+      AppLogger.instance.w('ClientAuthStore load 실패(profile=$p): $e');
       _state = ClientAuthState.empty();
     }
     return _state;
   }
 
   Future<void> _persist() async {
-    await _secure.write(_kExt, _state.authExtension);
+    await _secure.write(_kExt(), _state.authExtension);
     if (_state.clientKey.isEmpty) {
-      await _secure.delete(_kKey);
+      await _secure.delete(_kKey());
     } else {
-      await _secure.write(_kKey, _state.clientKey);
+      await _secure.write(_kKey(), _state.clientKey);
     }
     await _secure.write(
-      _kState,
+      _kState(),
       jsonEncode({
         'status': _state.status.name,
         'failCount': _state.failCount,

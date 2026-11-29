@@ -167,7 +167,7 @@ class SipProvider with ChangeNotifier {
       _isLoading = true;
       _error = null;
       notifyListeners();
-
+      AppLogger.instance.i('[SIP] connect target ext=${_config!.username} domain=${_config!.domain} ws=${_config!.wsServer} port=${_config!.port} registered=$_isRegistered');
       result = await _client!.init(_config!);
 
       if (result) {
@@ -221,7 +221,7 @@ class SipProvider with ChangeNotifier {
       _isLoading = true;
       _error = null;
       notifyListeners();
-      
+      AppLogger.instance.i('[SIP] register ext=${_config?.username} domain=${_config?.domain} ws=${_config?.wsServer}');
       final result = await _client!.register();
       
       if (result) {

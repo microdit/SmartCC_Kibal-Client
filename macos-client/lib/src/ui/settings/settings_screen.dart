@@ -55,10 +55,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
   }
 
   Future<void> _load() async {
-    final auth = await ClientAuthStore.instance().load();
     final store = ConnectionProfileStore.instance;
     await store.load();
     _profile = store.selected;
+    await ClientAuthStore.instance().setActiveProfile(_profile.name);
+    final auth = await ClientAuthStore.instance().load(profile: _profile.name);
     final cfg = store.configFor(_profile) ?? _profile.defaultConfig();
     _quality = VideoQualitySettings.load();
     if (!mounted) return;
@@ -182,13 +183,18 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final store = ConnectionProfileStore.instance;
     store.save(_profile, current);
     store.setSelected(profile);
+    await ClientAuthStore.instance().setActiveProfile(profile.name);
+    final profileAuth = ClientAuthStore.instance().state;
     setState(() {
       _profile = profile;
+      _auth = profileAuth;
+      _authExt.text = profileAuth.authExtension;
+      _authKey.text = profileAuth.clientKey;
       _autoMsg = '${profile.label} 프로필 전환 중 서버 정보 동기화...';
     });
     // 프로파일 전환 시 서버 manifest를 먼저 갱신해 최신 DEV/PRD/TEST/외부망 값을 반영
     await ServerConfigService.instance.refreshProfileManifest(
-        clientKey: _authKey.text.trim(), extension: _authExt.text.trim(), profile: profile);
+        clientKey: profileAuth.clientKey.trim(), extension: profileAuth.authExtension.trim(), profile: profile);
     final cfg = ServerConfigService.instance.resolvedProfileConfig(profile);
     _applyResolvedConfig(cfg, sourceMsg: '${profile.label} 프로필로 전환됨');
     final oldCfg = sip.config;
@@ -197,24 +203,27 @@ class _SettingsScreenState extends State<SettingsScreen> {
     if (sip.isInCall || sip.hasIncomingCall) {
       sipReinit = 'blocked_in_call';
       sipError = '통화 중에는 SIP 재연결을 건너뜁니다. 통화 종료 후 다시 전환하세요.';
-    } else if (oldCfg != null) {
-      final ext = oldCfg.username.trim();
-      final pw = oldCfg.password;
-      if (ext.isNotEmpty && pw.isNotEmpty) {
+    } else {
+      final ext = profileAuth.authExtension.trim();
+      final pw = profileAuth.clientKey.trim();
+      final oldExt = oldCfg?.username.trim() ?? '';
+      if (ext.isNotEmpty && pw.isNotEmpty && profileAuth.isVerified) {
         final nextSip = SipConfig.webrtc(
           username: ext,
           password: pw,
           domain: cfg.sipDomain,
           port: cfg.sipPort,
-          displayName: oldCfg.displayName ?? ext,
+          displayName: oldCfg?.displayName ?? ext,
           wsServer: cfg.wsServer,
           iceServers: AppConstants.iceServersFor(
             cfg.wsServer.isEmpty ? cfg.sipDomain : cfg.wsServer,
           ),
-          turn: cfg.turn ?? oldCfg.turn,
+          turn: cfg.turn ?? oldCfg?.turn,
         );
         try {
-          await sip.disconnect();
+          if (sip.isRegistered || oldExt.isNotEmpty) {
+            await sip.disconnect();
+          }
           sip.updateConfig(nextSip);
           final ok = await sip.connect();
           sipReinit = ok ? 'reconnected' : 'connect_failed';
@@ -224,7 +233,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
           sipError = '$e';
         }
       } else {
-        sipReinit = 'no_credentials';
+        if (sip.isRegistered) {
+          try { await sip.disconnect(); } catch (_) {}
+        }
+        sipReinit = 'auth_required';
+        sipError = '프로파일(${profile.label}) 인증 내선/키를 확인하세요.';
       }
     }
 
