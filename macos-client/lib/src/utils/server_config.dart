@@ -681,6 +681,7 @@ class ServerConfigService {
 
   List<String> manifestDiscoveryCandidates({bool skipInternal = false, ConnectionProfile? profile}) {
     final selected = profile ?? ConnectionProfileStore.instance.selected;
+    final allowed = AppEnvConfig.allowedProfiles();
     final base = <String>[];
     // 선택된 프로파일 후보를 최우선으로 둔다(TEST 선택 시 DEV 8091 오염 방지).
     base.addAll(profileCandidates(selected, skipInternal: skipInternal));
@@ -691,13 +692,17 @@ class ServerConfigService {
         base.addAll(selectedEntry.opsCandidates);
         base.add(selectedEntry.config.opsBaseUrl);
       }
+      // PRD-only 빌드에서는 허용된 프로파일 manifest만 포함
       for (final e in pm.profiles.values) {
+        final p = ConnectionProfile.values.where((x) => x.name == e.name).cast<ConnectionProfile?>().firstWhere((_) => true, orElse: () => null);
+        if (p != null && !allowed.contains(p)) continue;
         base.addAll(e.opsCandidates);
         base.add(e.config.opsBaseUrl);
       }
     }
     for (final p in ConnectionProfile.values) {
       if (p == selected) continue;
+      if (!allowed.contains(p)) continue;
       base.addAll(p.candidates);
       base.add(p.defaultConfig().opsBaseUrl);
     }
@@ -708,10 +713,13 @@ class ServerConfigService {
   List<String> _normalizeCandidates(List<String> base, {bool skipInternal = false}) {
     String toHttp(String u) => u.replaceFirst(RegExp(r'^https://', caseSensitive: false), 'http://');
     bool isInternal(String u) => u.contains('192.168.') || u.contains('10.0.') || u.contains('MacPro.local') || u.contains('localhost') || u.startsWith('http://127.0.0.1');
+    final prdOnly = AppEnvConfig.env.toLowerCase() == 'prd';
+    bool isLegacyPrdNoise(String u) =>
+        prdOnly && (u.contains('192.168.11.3') || u.contains('://nas2:') || u.contains('://nas2/'));
     final seen = <String>{};
     return [
       for (final u in base.map(toHttp))
-        if (u.isNotEmpty && (!skipInternal || !isInternal(u)) && seen.add(u)) u
+        if (u.isNotEmpty && !isLegacyPrdNoise(u) && (!skipInternal || !isInternal(u)) && seen.add(u)) u
     ];
   }
 
