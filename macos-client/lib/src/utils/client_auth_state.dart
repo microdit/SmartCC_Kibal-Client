@@ -98,6 +98,15 @@ class ClientAuthStore {
     await load(profile: p);
   }
 
+  /// OPS 발급 clientKey는 `kck_<ext>_<rand>` 형식. sentinel/평문/오염값을 걸러낸다.
+  static bool looksLikeOpsClientKey(String k) => k.trim().startsWith('kck_');
+
+  /// 저장/수신된 clientKey를 정규화: 유효한 OPS 키가 아니면 빈 값(미바인딩)으로 처리.
+  /// 'sip-local' 같은 sentinel을 실제 키로 오용해 OPS 401 루프에 빠지는 것을 원천 차단하고,
+  /// 과거에 오염 저장된 단말도 다음 기동 시 자가복구한다.
+  static String normalizeClientKey(String? raw) =>
+      looksLikeOpsClientKey(raw ?? '') ? raw!.trim() : '';
+
   Future<ClientAuthState> load({String? profile}) async {
     final p = profile ?? _profile;
     _profile = p;
@@ -120,7 +129,7 @@ class ClientAuthStore {
         }
       }
       ext ??= '';
-      key ??= '';
+      key = normalizeClientKey(key);
       sipPw ??= '';
       ClientAuthStatus status = ClientAuthStatus.unauthenticated;
       int fail = 0;

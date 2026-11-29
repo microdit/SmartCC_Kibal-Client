@@ -868,7 +868,7 @@ class _LoginScreenState extends State<LoginScreen> {
       if (!auth.isVerified || auth.authExtension != username) {
         await ClientAuthStore.instance().applyInput(
               extension: username,
-              clientKey: auth.clientKey.isEmpty ? 'sip-local' : auth.clientKey,
+              clientKey: auth.clientKey,
             );
         await ClientAuthStore.instance()
             .markLocalVerified(reason: 'SIP 등록 성공');
