@@ -942,8 +942,9 @@ class ServerConfigService {
       ConnectionProfileStore.instance.setSelected(ConnectionProfile.dev);
       return cfg;
     }
-    // 외부망인데 내부 프로필이면 external로 전환 (TEST 제외)
+    // 외부망인데 내부 프로필이면 external로 전환 (TEST 제외, PRD 전용 빌드 제외)
     if (!onLan &&
+        AppEnvConfig.isAllowed(ConnectionProfile.external) &&
         (_current.sipDomain == '192.168.11.5' ||
             _current.sipDomain == '192.168.11.3' ||
             _current.sipDomain == '192.168.11.2')) {
