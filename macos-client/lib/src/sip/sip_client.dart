@@ -973,6 +973,11 @@ class KibalSipClient implements SipUaHelperListener {
   int _probeTicks = 0;
   int _summaryFramesBase = 0;
 
+  // C4 계측: ICE/SDP 진단 상태 시그니처(변경 시에만 INFO로 남겨 재현 타임라인 확보)
+  String _lastIceDiagSig = '';
+  int _lastVideoBytes = 0;
+  int _videoZeroTicks = 0;
+
   static const Duration _trackStaleAfter = Duration(seconds: 15);
   static const int _summaryEveryTicks = 6; // 5초 x 6 = 30초
 
@@ -1046,6 +1051,9 @@ class KibalSipClient implements SipUaHelperListener {
     _stallTicks = 0;
     _mediaStallNotified = false;
     _probeTicks = 0;
+    _lastIceDiagSig = '';
+    _lastVideoBytes = 0;
+    _videoZeroTicks = 0;
     _statsTimer = Timer.periodic(const Duration(seconds: 5), (_) async {
       final pc = call.peerConnection;
       if (pc == null) return;
@@ -1065,7 +1073,56 @@ class KibalSipClient implements SipUaHelperListener {
         double? vOutFps;
         String vOutLimit = '-';
         int vOutKbps = 0;
+        // C4: ICE 진단 수집
+        String lUfrag = '-', rUfrag = '-';
+        String selState = '-', selBytesRcv = '-', selBytesSent = '-';
+        String selLocalId = '-', selRemoteId = '-';
+        bool hasSelectedPair = false;
+        final candDesc = <String, String>{}; // candidateId -> type/ip/protocol
         for (final report in reports) {
+          final t = report.type;
+          if (t == 'transport') {
+            final v = report.values;
+            lUfrag = (v['iceLocalUsernameFragment'] as String?) ?? lUfrag;
+            rUfrag = (v['iceRemoteUsernameFragment'] as String?) ?? rUfrag;
+            continue;
+          }
+          if (t == 'local-candidate' || t == 'remote-candidate') {
+            final v = report.values;
+            final cid = (v['id'] as String?) ?? '';
+            final ctype = (v['candidateType'] as String?) ?? '?';
+            final ip = (v['ip'] ?? v['address'])?.toString() ?? '?';
+            final proto = (v['protocol'] as String?) ?? '?';
+            final port = (v['port'] as num?)?.toInt() ?? 0;
+            if (cid.isNotEmpty) {
+              candDesc[cid] = '$ctype/$ip:$port/$proto';
+            }
+            continue;
+          }
+          if (t == 'candidate-pair') {
+            final v = report.values;
+            final state = (v['state'] as String?) ?? '-';
+            final nominated = v['nominated'] == true;
+            final br = (v['bytesReceived'] as num?)?.toInt() ?? 0;
+            final bs = (v['bytesSent'] as num?)?.toInt() ?? 0;
+            final isSel = nominated || state == 'succeeded';
+            // nominated/succeeded pair 우선 선택, 그 외에는 마지막 관찰 pair
+            if (isSel && !hasSelectedPair) {
+              hasSelectedPair = true;
+              selState = state;
+              selBytesRcv = '$br';
+              selBytesSent = '$bs';
+              selLocalId = (v['localCandidateId'] as String?) ?? '-';
+              selRemoteId = (v['remoteCandidateId'] as String?) ?? '-';
+            } else if (!hasSelectedPair) {
+              selState = state;
+              selBytesRcv = '$br';
+              selBytesSent = '$bs';
+              selLocalId = (v['localCandidateId'] as String?) ?? '-';
+              selRemoteId = (v['remoteCandidateId'] as String?) ?? '-';
+            }
+            continue;
+          }
           if (report.type == 'outbound-rtp') {
             final v = report.values;
             if ((v['kind'] ?? v['mediaType']) == 'video') {
@@ -1116,6 +1173,38 @@ class KibalSipClient implements SipUaHelperListener {
         AppLogger.instance.d('SIP stats inbound '
             'audioBytes=$audioBytes audioPackets=$audioPackets '
             'videoBytes=$videoBytes');
+
+        // C4: ICE/SDP 진단 — selected pair·ice-ufrag·수신 영상 변화 시 INFO로 기록.
+        // 실패 서명(audio 증가 + videoBytes=0)을 포착해 re-INVITE/ICE 실패 원인 구분.
+        final iceNow = pc.iceConnectionState?.toString().split('.').last ?? '-';
+        final selLocal = candDesc[selLocalId] ?? selLocalId;
+        final selRemote = candDesc[selRemoteId] ?? selRemoteId;
+        final videoDelta = videoBytes - _lastVideoBytes;
+        final vZeroNow = videoBytes == 0 || videoDelta <= 0;
+        if (vZeroNow) {
+          _videoZeroTicks++;
+        } else {
+          _videoZeroTicks = 0;
+        }
+        final sig = 'luf=$lUfrag|ruf=$rUfrag|pair=$selState/$selLocal->$selRemote|ice=$iceNow';
+        if (sig != _lastIceDiagSig) {
+          _lastIceDiagSig = sig;
+          AppLogger.instance.i('SIP ICE diag '
+              'ufragL=$lUfrag ufragR=$rUfrag ice=$iceNow sig=${pc.signalingState.toString().split('.').last} '
+              'pairState=$selState pairL=$selLocal pairR=$selRemote '
+              'pairBytesRcv=$selBytesRcv pairBytesSent=$selBytesSent '
+              'videoBytes=$videoBytes');
+        }
+        // 실패 서명 경고: 오디오 수신은 있는데 영상이 2 tick(10초) 이상 0/무증가
+        if (audioBytes > 0 && _videoZeroTicks >= 2 && videoDelta <= 0) {
+          AppLogger.instance.w('SIP ICE diag WARN '
+              'videoRtpStalled zeroTicks=${_videoZeroTicks * 5}s '
+              'audioBytes=$audioBytes videoBytes=$videoBytes '
+              'ice=$iceNow pairState=$selState pairL=$selLocal pairR=$selRemote '
+              'ufragL=$lUfrag');
+          _videoZeroTicks = 1; //WARN 남발 방지(계속 어긋나면 다시 쌓임)
+        }
+        _lastVideoBytes = videoBytes;
 
         // 미디어 스톨 감지: 네트워크 전환 시 SIP transport는 TCP 타임아웃까지
         // 연결로 남지만 RTP는 즉시 끊긴다. 5초 tick × 4 = 20초 연속 무수신이면
@@ -1184,8 +1273,9 @@ class KibalSipClient implements SipUaHelperListener {
               'audioKB=${(dA / 1024).toStringAsFixed(0)} '
               'videoKB=${(dV / 1024).toStringAsFixed(0)} '
               'videoTracks=$activeCount/${seen.length} '
-              'audioLost=$audioLost ice=$ice'
-              '${dA <= 0 ? ' WARN_NO_AUDIO' : ''}');
+              'audioLost=$audioLost ice=$ice '
+              'ufragL=$lUfrag ufragR=$rUfrag pair=$selState/${candDesc[selLocalId] ?? selLocalId}->${candDesc[selRemoteId] ?? selRemoteId}'
+              '${dA <= 0 ? ' WARN_NO_AUDIO' : ''}${dV <= 0 ? ' WARN_NO_VIDEO' : ''}');
           final frames = vIn['frames'] ?? 0;
           final dFrames = frames - _summaryFramesBase;
           _summaryFramesBase = frames;
