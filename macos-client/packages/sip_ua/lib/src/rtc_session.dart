@@ -1729,11 +1729,19 @@ class RTCSession extends EventManager implements Owner {
       if (state == RTCIceConnectionState.RTCIceConnectionStateFailed) {
         logger.e('ICE Connection State Failed.');
         _iceDisconnectTimer?.cancel();
-        terminate(<String, dynamic>{
-          'cause': DartSIP_C.CausesType.RTP_TIMEOUT,
-          'status_code': 408,
-          'reason_phrase': 'ICE Connection Failed'
-        });
+        if (!_isAttemptingIceRestart) {
+          logger.i('Attempting ICE restart after Failed (once)...');
+          _isAttemptingIceRestart = true;
+          _iceRestart();
+        } else {
+          logger.e('ICE restart already attempted, terminating session.');
+          _isAttemptingIceRestart = false;
+          terminate(<String, dynamic>{
+            'cause': DartSIP_C.CausesType.RTP_TIMEOUT,
+            'status_code': 408,
+            'reason_phrase': 'ICE Connection Failed'
+          });
+        }
       } else if (state ==
           RTCIceConnectionState.RTCIceConnectionStateDisconnected) {
         logger.w('ICE Connection State Disconnected.');
