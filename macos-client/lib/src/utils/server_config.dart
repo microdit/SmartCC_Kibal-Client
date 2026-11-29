@@ -731,6 +731,10 @@ class ServerConfigService {
           AppLogger.instance.w('TEST manifest 갱신 거부(비TEST 응답): via=$base env=$env');
           continue;
         }
+        if (selected == ConnectionProfile.prd && looksTest) {
+          AppLogger.instance.w('PRD manifest 갱신 거부(TEST 응답): via=$base env=$env');
+          continue;
+        }
         AppLogger.instance.i('프로파일 manifest 갱신 via=$base ver=${_profileManifest?.version} selected=${selected.name}');
         return _profileManifest;
       }
@@ -786,6 +790,16 @@ class ServerConfigService {
         extension: extension ?? _current.clientExtension,
       );
       if (cfg != null) {
+        if (profile == ConnectionProfile.prd) {
+          final manifestData = cfg.manifest ?? const <String, dynamic>{};
+          final env = (manifestData['environment'] ?? manifestData['env'] ?? '').toString().toLowerCase();
+          final looksTest = env == 'test' || cfg.opsBaseUrl.contains(':18091') || cfg.wsServer.contains(':18088') || cfg.sipPort == 15060;
+          final looksDev = env == 'dev' || (cfg.sipDomain == '192.168.11.5' && cfg.sipPort == 5060 && cfg.opsBaseUrl.contains(':8091'));
+          if (looksTest || looksDev) {
+            AppLogger.instance.w('PRD 프로파일 probe 거부(비PRD 응답): via=$base env=$env');
+            continue;
+          }
+        }
         final fixed = _fixedProfileConfig(profile);
         final resolved = fixed != null
             ? fixed.copyWith(
@@ -885,6 +899,23 @@ class ServerConfigService {
               cfg.sipPort == 15060;
           if (!looksTest) {
             AppLogger.instance.w('TEST 프로파일 설정 갱신 거부(비TEST 응답): via=$base env=$env ws=${cfg.wsServer} ops=${cfg.opsBaseUrl}');
+            continue;
+          }
+        }
+        // PRD 선택 시 TEST/DEV 오염 응답 거부
+        if (selected == ConnectionProfile.prd) {
+          final manifestData = cfg.manifest ?? const <String, dynamic>{};
+          final env = (manifestData['environment'] ?? manifestData['env'] ?? '')
+              .toString()
+              .toLowerCase();
+          final looksTest = env == 'test' ||
+              cfg.opsBaseUrl.contains(':18091') ||
+              cfg.wsServer.contains(':18088') ||
+              cfg.sipPort == 15060;
+          final looksDev = env == 'dev' ||
+              (cfg.sipDomain == '192.168.11.5' && cfg.sipPort == 5060 && cfg.opsBaseUrl.contains(':8091'));
+          if (looksTest || looksDev) {
+            AppLogger.instance.w('PRD 프로파일 설정 갱신 거부(비PRD 응답): via=$base env=$env ws=${cfg.wsServer} ops=${cfg.opsBaseUrl}');
             continue;
           }
         }

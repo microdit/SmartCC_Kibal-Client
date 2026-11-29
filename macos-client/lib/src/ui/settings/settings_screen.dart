@@ -800,6 +800,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         '프로필별 설정을 저장하며, 자동 설정은 연결되는 서버에만 적용됩니다. '
                         'DEV/PRD/TEST는 내부 OPS, 외부망은 DDNS OPS를 먼저 시도합니다. 서버 profile manifest 수신 시 캐시 우선 적용됩니다.',
                         style: TextStyle(fontSize: 12, color: Colors.grey)),
+                    const SizedBox(height: 4),
+                    Builder(builder: (_) {
+                      final m = ServerConfigService.instance.profileManifest;
+                      final txt = m == null
+                          ? 'Manifest: 미수신 (로컬 기본값/캐시 사용)'
+                          : 'Manifest: v${m.version} · ${m.generatedAt} · profiles=${m.profiles.keys.join(',')}';
+                      return Text(txt, style: TextStyle(fontSize: 11, color: m == null ? Colors.orange : Colors.blueGrey));
+                    }),
                   ]),
             ),
           ),
