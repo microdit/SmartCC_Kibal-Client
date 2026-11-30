@@ -12,6 +12,7 @@ import '../../utils/app_logger.dart';
 import '../../utils/client_auth_state.dart';
 import '../../utils/constants.dart';
 import '../../utils/ops_directory.dart';
+import '../../utils/contact_connect_policy.dart';
 import '../../utils/server_config.dart';
 import '../../utils/sip_password_resolver.dart';
 
@@ -434,79 +435,44 @@ class _AddressBookScreenState extends State<AddressBookScreen>
   }
 
   Future<void> _quickConnect(OpsContact c) async {
-    if (!_canCall) {
-      _goSettings('일반 통화는 인증된 상태에서만 가능합니다.');
-      return;
-    }
-    final manualSipPw = _auth.sipPassword.trim();
-    final dirSipPw = c.sipPassword?.trim() ?? '';
-    final password = SipPasswordResolver.resolve(
-        env: AppEnvConfig.env,
-        manualSipPassword: manualSipPw,
-        directorySipPassword: dirSipPw,
-        extension: c.extension,
-        devQuickAccounts: AppConstants.devQuickAccounts);
-    if (password == null || password.isEmpty) {
-      _goSettings('SIP 비밀번호를 확인할 수 없습니다. 설정에서 SIP 비밀번호를 입력하거나 주소록 동기화를 확인하세요.');
-      return;
-    }
+    // 재설계(dial-out): 바인딩 회선 1회선으로 대상에 INVITE. 상대 SIP 비밀번호 불요.
     final sip = Provider.of<SipProvider>(context, listen: false);
-    // 연락처 "연결"은 선택한 연락처 내선으로 로그인/리스닝하는 동작이다.
-    // 발신은 연결 후 다이얼러에서 수행한다.
-    if (sip.isInCall || sip.hasIncomingCall) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('통화 중에는 다른 내선으로 연결할 수 없습니다.')),
-      );
+    final action = ContactConnectPolicy.decide(
+        authenticated: _canCall,
+        boundRegistered: sip.isRegistered,
+        inCall: sip.isInCall || sip.hasIncomingCall);
+    if (action == ContactConnectAction.needAuth) {
+      _goSettings('연결은 인증된 상태에서만 가능합니다.');
       return;
     }
-    final targetExt = c.extension.trim();
-    final boundExt = _auth.authExtension.trim();
-    if (boundExt.isNotEmpty && targetExt != boundExt) {
+    if (action == ContactConnectAction.blockedInCall) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            '현재 인증 내선($boundExt)과 다른 연락처($targetExt)로는 연결할 수 없습니다. 설정에서 인증 내선을 확인하세요.',
-          ),
-        ),
-      );
-      AppLogger.instance.w(
-        'ADDRESSBOOK quickConnect blocked: authExt=$boundExt targetExt=$targetExt',
-      );
+          const SnackBar(content: Text('통화 중에는 새 연결을 시작할 수 없습니다.')));
       return;
     }
-    final cfgBase = ServerConfigService.instance.current;
-    final sipConfig = SipConfig.webrtc(
-      username: c.extension,
-      password: password,
-      domain: cfgBase.sipDomain,
-      port: cfgBase.sipPort,
-      displayName: c.displayName.isNotEmpty ? c.displayName : c.extension,
-      wsServer: cfgBase.wsServer,
-      iceServers: AppConstants.iceServersFor(
-        cfgBase.wsServer.isEmpty ? cfgBase.sipDomain : cfgBase.wsServer,
-      ),
-      turn: cfgBase.turn,
-    );
-    sip.updateConfig(sipConfig);
-    AppLogger.instance
-        .ui('ADDRESSBOOK', 'quickConnect', params: {'ext': c.extension});
-    final ok = await sip.connect();
-    AppLogger.instance.evt('ADDRESSBOOK', 'quickConnectResult',
-        state: ok ? 'registered' : 'failed',
-        details: {'ext': c.extension, 'error': sip.error});
+    final target = c.extension.trim();
+    if (target.isEmpty) return;
+
+    if (action == ContactConnectAction.ensureBoundThenDial) {
+      // 자기 바인딩 회선만 등록(기존 bound config 사용). 대상 로그인/비번 사용하지 않음.
+      final ok = await sip.connect();
+      if (!mounted) return;
+      if (!ok || !sip.isRegistered) {
+        ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text('SIP 등록 실패: ${sip.error ?? "재시도 필요"}')));
+        return;
+      }
+    }
+
+    final isRoom = AppConstants.isConferenceRoom(target);
+    final route = ContactConnectPolicy.routeFor(isRoom);
+    AppLogger.instance.ui('ADDRESSBOOK', 'quickConnectDialOut',
+        params: {'target': target, 'route': route, 'isRoom': isRoom});
+    final media = Provider.of<MediaProvider>(context, listen: false);
+    await media.getLocalMedia();
     if (!mounted) return;
-    if (ok && sip.isRegistered) {
-      setState(() => _sipError = null);
-      final media = Provider.of<MediaProvider>(context, listen: false);
-      await media.getLocalMedia();
-      if (!mounted) return;
-      context.push('/dialer');
-    } else {
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(sip.error ?? '연결 실패')));
-    }
+    context.push(route, extra: target);
   }
 
   void _goSettings([String? msg]) {
