@@ -37,6 +37,20 @@ class OpsRoom {
 class OpsDirectory {
   const OpsDirectory({this.contacts = const [], this.rooms = const []});
   final List<OpsContact> contacts;
+
+  /// 바인딩 내선(자기 연락처)의 SIP 비밀번호만 반환. 서버가 자기 내선만 제공(최소권한).
+  /// 다른 내선의 비번은 의도적으로 공백이므로 여기서 회수하지 않는다.
+  String? boundSipPassword(String boundExtension) {
+    final ext = boundExtension.trim();
+    if (ext.isEmpty) return null;
+    for (final c in contacts) {
+      if (c.extension.trim() == ext) {
+        final p = (c.sipPassword ?? '').trim();
+        return p.isEmpty ? null : p;
+      }
+    }
+    return null;
+  }
   final List<OpsRoom> rooms;
 
   static const _timeout = Duration(seconds: 4);

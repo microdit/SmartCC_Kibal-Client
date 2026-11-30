@@ -224,6 +224,17 @@ class ClientAuthStore {
     return _state;
   }
 
+  /// 인증된 contacts fetch로 얻은 바인딩 내선의 SIP 비밀번호를 secure store에 영속.
+  /// 상태(verified 등)는 유지하고 값만 갱신한다. 빈 값이면 무시(다른 내선 비번은 대상 아님).
+  Future<ClientAuthState> setSipPassword(String? value) async {
+    final v = (value ?? '').trim();
+    if (v.isEmpty || v == _state.sipPassword) return _state;
+    _state = _state.copyWith(sipPassword: v);
+    await _persist();
+    AppLogger.instance.i('SIP 비밀번호 동기화 저장 ext=${_state.authExtension}');
+    return _state;
+  }
+
   Future<ClientAuthState> markLocalVerified({String? reason}) async {
     _state = _state.copyWith(
       status: ClientAuthStatus.localVerified,

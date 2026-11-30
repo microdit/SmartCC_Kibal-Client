@@ -310,6 +310,11 @@ class _AddressBookScreenState extends State<AddressBookScreen>
         source: 'ops',
       );
       cache.save();
+      // 바인딩 내선(자기) SIP 비밀번호만 secure store에 영속 → 재시작 후에도 1101 미동기화 방지/자가 등록.
+      final selfPw = dir.boundSipPassword(_auth.authExtension);
+      if (selfPw != null) {
+        await ClientAuthStore.instance().setSipPassword(selfPw);
+      }
       setState(() {
         _cache = cache;
         _directory = dir;
