@@ -145,9 +145,14 @@ class _AddressBookScreenState extends State<AddressBookScreen>
   }
 
   Timer? _networkCheckTimer;
+  String _cacheScope() => AddressBookCache.scopeFor(
+        ConnectionProfileStore.instance.selected.name,
+        ServerConfigService.instance.current.sipDomain,
+      );
+
   Future<void> _bootstrap() async {
     _auth = await ClientAuthStore.instance().load();
-    _cache = AddressBookCache.load();
+    _cache = AddressBookCache.load(expectedScope: _cacheScope());
     if (_cache != null && _cache!.hasData) {
       _directory = _cache!.directory;
       _lastSync = _cache!.fetchedAt;
@@ -309,6 +314,7 @@ class _AddressBookScreenState extends State<AddressBookScreen>
         fetchedAt: DateTime.now(),
         forceVersion: forceVersion,
         source: 'ops',
+        scope: _cacheScope(),
       );
       cache.save();
       // 바인딩 내선(자기) SIP 비밀번호만 secure store에 영속 → 재시작 후에도 1101 미동기화 방지/자가 등록.

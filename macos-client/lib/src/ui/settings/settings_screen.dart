@@ -213,7 +213,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
       final ext = profileAuth.authExtension.trim();
       final oldExt = oldCfg?.username.trim() ?? '';
       // SIP 비밀번호 우선순위: 수동 입력(설정) > OPS 주소록 sipPassword > DEV devQuickAccounts
-      final cache = AddressBookCache.load();
+      final cache = AddressBookCache.load(
+          expectedScope: AddressBookCache.scopeFor(
+              ConnectionProfileStore.instance.selected.name, cfg.sipDomain));
       final bound = cache?.directory.contacts.where((c) => c.extension == ext).firstOrNull;
       final manualSipPw = profileAuth.sipPassword.trim();
       final dirSipPw = bound?.sipPassword?.trim() ?? '';
