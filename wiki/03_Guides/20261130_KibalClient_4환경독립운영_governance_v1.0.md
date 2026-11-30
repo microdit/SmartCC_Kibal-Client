@@ -35,3 +35,12 @@
 
 - GitHub env repo 첫 tag/릴리스 규칙. EXT는 외부망 DDNS/TLS 값.
 - 필요 시 각 env README에 "이 repo는 독립, shared는 patch_all" 공지(ENV.md에 반영).
+
+## 6. 서버↔클라이언트 쌍 운영 (2026-11-30)
+
+- 서버도 A안 4독립으로 분리/클론 완료: `SmartCC_Kibal_{PRD,DEV,TEST,EXT}` ← GitHub `Smart_Kibal-{PRD,DEV,TEST,EXTERNAL}`(비파괴, env 브랜치).
+- **쌍**: env마다 서버 repo ↔ 이 클라 repo를 함께 개발·검증·배포.
+  - PRD: `SmartCC_Kibal_PRD` ↔ `SmartCC_Kibal-Client_PRD`
+  - DEV/TEST/EXT 동일.
+- pair 도구(서버 레포 `SmartCC_Kibal/scripts/`): `kibal_pair_drift.sh`, `kibal_pair_patch.sh <ENV> <git-args>`.
+- 검증 게이트(env별): `addrbook_audit.sh`+`run_dbcheck.sh`(서버) ↔ 클라 `flutter test`+빌드 실기.
