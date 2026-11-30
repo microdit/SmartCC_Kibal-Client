@@ -69,3 +69,7 @@ macos_client_*_debug.app
 
 # Local RAG index
 .rag/
+
+# Node deps (정본 불포함 — package-lock로 재현)
+web/node_modules/
+node_modules/
